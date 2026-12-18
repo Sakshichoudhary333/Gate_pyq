@@ -51,9 +51,10 @@ export default function App() {
     let cancelled = false;
     async function load() {
       try {
+        const baseUrl = import.meta.env.BASE_URL;
         const [metaRes, qsRes] = await Promise.all([
-          fetch('/data/metadata.json'),
-          fetch('/data/questions.json'),
+          fetch(`${baseUrl}data/metadata.json`),
+          fetch(`${baseUrl}data/questions.json`),
         ]);
         if (!metaRes.ok || !qsRes.ok) {
           throw new Error('Failed to load GATE CSE PYQ dataset files.');
