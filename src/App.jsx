@@ -1,0 +1,382 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Loader2, AlertCircle } from 'lucide-react';
+import Navbar from './components/Navbar';
+import HomeView from './components/HomeView';
+import TestCatalogView from './components/TestCatalogView';
+import CustomTestView from './components/CustomTestView';
+import InstructionsModal from './components/InstructionsModal';
+import ExamView from './components/ExamView';
+import ResultView from './components/ResultView';
+import AnalyticsView from './components/AnalyticsView';
+import HistoryView from './components/HistoryView';
+import { aggregateHistoryAnalytics, evaluateTest } from './utils/scoring';
+import {
+  clearAllHistory,
+  clearInProgress,
+  deleteHistoryAttempt,
+  loadBookmarks,
+  loadHistory,
+  loadInProgress,
+  saveHistoryAttempt,
+  saveInProgress,
+  toggleBookmark as toggleBookmarkStorage,
+} from './utils/storage';
+import {
+  buildBookmarksTest,
+  buildCustomTest,
+  buildSubjectTest,
+  buildTopicTest,
+  buildWeakTopicsTest,
+  buildYearPaperTest,
+} from './utils/testBuilder';
+
+export default function App() {
+  const [metadata, setMetadata] = useState(null);
+  const [questions, setQuestions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  const [view, setView] = useState('home'); // home | tests | custom | exam | result | analytics | history
+  const [catalogTab, setCatalogTab] = useState('year');
+
+  const [history, setHistory] = useState(() => loadHistory());
+  const [bookmarks, setBookmarks] = useState(() => loadBookmarks());
+  const [savedSession, setSavedSession] = useState(() => loadInProgress());
+  const [pendingTest, setPendingTest] = useState(null); // shown in InstructionsModal
+  const [activeSession, setActiveSession] = useState(null);
+  const [activeAttempt, setActiveAttempt] = useState(null);
+
+  // Load verified dataset
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        const [metaRes, qsRes] = await Promise.all([
+          fetch('/data/metadata.json'),
+          fetch('/data/questions.json'),
+        ]);
+        if (!metaRes.ok || !qsRes.ok) {
+          throw new Error('Failed to load GATE CSE PYQ dataset files.');
+        }
+        const [metaJson, qsJson] = await Promise.all([metaRes.json(), qsRes.json()]);
+        if (!cancelled) {
+          setMetadata(metaJson);
+          setQuestions(qsJson);
+          setLoading(false);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setLoadError(err.message || 'Unable to load question bank.');
+          setLoading(false);
+        }
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const questionsById = useMemo(() => {
+    const map = {};
+    for (const q of questions) map[q.id] = q;
+    return map;
+  }, [questions]);
+
+  const aggregates = useMemo(() => aggregateHistoryAnalytics(history), [history]);
+
+  const handleNavigate = useCallback((nextView, tab = null) => {
+    if (tab) setCatalogTab(tab);
+    setView(nextView);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleToggleBookmark = useCallback((qid) => {
+    setBookmarks(toggleBookmarkStorage(qid));
+  }, []);
+
+  const openInstructions = useCallback((testObj) => {
+    if (!testObj || !testObj.questions || testObj.questions.length === 0) return;
+    setPendingTest(testObj);
+  }, []);
+
+  const startSessionFromTest = useCallback((testObj) => {
+    const firstQ = testObj.questions[0];
+    const initialSession = {
+      ...testObj,
+      startedAt: new Date().toISOString(),
+      currentIndex: 0,
+      remainingSeconds: testObj.untimed ? 0 : testObj.durationSeconds,
+      elapsedSeconds: 0,
+      responses: {},
+      statuses: firstQ ? { [firstQ.id]: 'not-answered' } : {},
+      timeSpentMap: {},
+    };
+    setPendingTest(null);
+    setActiveSession(initialSession);
+    setSavedSession({
+      ...initialSession,
+      questions: undefined, // persist only IDs to keep localStorage lightweight
+    });
+    saveInProgress({
+      ...initialSession,
+      questions: undefined,
+    });
+    setView('exam');
+  }, []);
+
+  const handleUpdateSession = useCallback((updated) => {
+    setActiveSession(updated);
+    const slim = { ...updated, questions: undefined };
+    setSavedSession(slim);
+    saveInProgress(slim);
+  }, []);
+
+  const handleResumeSavedSession = useCallback(() => {
+    if (!savedSession || questions.length === 0) return;
+    const restoredQs = (savedSession.questionIds || [])
+      .map((id) => questionsById[id])
+      .filter(Boolean);
+    if (restoredQs.length === 0) {
+      clearInProgress();
+      setSavedSession(null);
+      return;
+    }
+    setActiveSession({
+      ...savedSession,
+      questions: restoredQs,
+    });
+    setView('exam');
+  }, [savedSession, questions.length, questionsById]);
+
+  const handleDiscardSavedSession = useCallback(() => {
+    clearInProgress();
+    setSavedSession(null);
+  }, []);
+
+  const handleExitExam = useCallback(() => {
+    setActiveSession(null);
+    setView('home');
+  }, []);
+
+  const handleSubmitExam = useCallback((finalSession, autoSubmitted = false) => {
+    const summary = evaluateTest({
+      questions: finalSession.questions,
+      responses: finalSession.responses,
+      statuses: finalSession.statuses,
+      timeSpentMap: finalSession.timeSpentMap,
+      totalTimeSeconds: finalSession.elapsedSeconds || 0,
+      durationSeconds: finalSession.durationSeconds || 0,
+    });
+
+    const attempt = {
+      id: `attempt-${Date.now()}`,
+      title: finalSession.title,
+      subtitle: finalSession.subtitle,
+      completedAt: new Date().toISOString(),
+      autoSubmitted,
+      meta: {
+        mode: finalSession.mode,
+        paperId: finalSession.paperId || null,
+        subject: finalSession.subject || null,
+        topic: finalSession.topic || null,
+        year: finalSession.year || null,
+        isFullMock: Boolean(finalSession.isFullMock),
+        questionIds: finalSession.questions.map((q) => q.id),
+      },
+      summary,
+    };
+
+    const updatedHistory = saveHistoryAttempt(attempt);
+    setHistory(updatedHistory);
+    clearInProgress();
+    setSavedSession(null);
+    setActiveSession(null);
+    setActiveAttempt(attempt);
+    setView('result');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleReattempt = useCallback(
+    (attempt) => {
+      const ids = attempt.meta?.questionIds || [];
+      const qs = ids.map((id) => questionsById[id]).filter(Boolean);
+      if (qs.length === 0) return;
+      const isFull = Boolean(attempt.meta?.isFullMock);
+      openInstructions({
+        testId: `reattempt-${Date.now()}`,
+        title: attempt.title,
+        subtitle: attempt.subtitle,
+        mode: attempt.meta?.mode || 'custom',
+        paperId: attempt.meta?.paperId || null,
+        isFullMock: isFull,
+        durationSeconds: isFull ? 180 * 60 : Math.max(15, Math.round(qs.length * (180 / 65))) * 60,
+        untimed: false,
+        sections: [...new Set(qs.map((q) => q.section || 'CS'))],
+        questionIds: qs.map((q) => q.id),
+        questions: qs,
+      });
+    },
+    [questionsById, openInstructions]
+  );
+
+  const handleStartWeakDrill = useCallback(
+    (topicKeys) => {
+      const keys = Array.isArray(topicKeys) && topicKeys.length > 0
+        ? topicKeys
+        : aggregates.weakTopics.map((t) => t.key);
+      if (keys.length === 0) return;
+      const testObj = buildWeakTopicsTest(questions, keys, 20);
+      openInstructions(testObj);
+    },
+    [aggregates.weakTopics, questions, openInstructions]
+  );
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4">
+        <Loader2 className="h-9 w-9 animate-spin text-[#0B2D5C]" />
+        <h2 className="mt-4 text-base font-bold text-slate-900">
+          Loading Verified GATE CSE PYQ Bank (2010–2026)...
+        </h2>
+        <p className="mt-1 text-xs text-slate-500">1,755 questions · 27 complete papers</p>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 text-center">
+        <AlertCircle className="h-10 w-10 text-rose-500" />
+        <h2 className="mt-3 text-lg font-bold text-slate-900">Unable to load dataset</h2>
+        <p className="mt-1 max-w-md text-sm text-slate-600">{loadError}</p>
+      </div>
+    );
+  }
+
+  // Dedicated full-screen authentic exam view
+  if (view === 'exam' && activeSession) {
+    return (
+      <ExamView
+        session={activeSession}
+        bookmarks={bookmarks}
+        onToggleBookmark={handleToggleBookmark}
+        onUpdateSession={handleUpdateSession}
+        onSubmitExam={handleSubmitExam}
+        onExitExam={handleExitExam}
+      />
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+      <Navbar
+        activeView={view}
+        onNavigate={handleNavigate}
+        historyCount={history.length}
+        hasInProgress={Boolean(savedSession)}
+        onResume={handleResumeSavedSession}
+      />
+
+      <div className="flex-1">
+        {view === 'home' && (
+          <HomeView
+            metadata={metadata}
+            history={history}
+            aggregates={aggregates}
+            bookmarksCount={bookmarks.length}
+            inProgress={savedSession}
+            onResume={handleResumeSavedSession}
+            onDiscardInProgress={handleDiscardSavedSession}
+            onNavigate={handleNavigate}
+            onQuickStartPaper={(p) => openInstructions(buildYearPaperTest(questions, p))}
+            onStartWeakDrill={() => handleStartWeakDrill()}
+          />
+        )}
+
+        {view === 'tests' && (
+          <TestCatalogView
+            key={catalogTab}
+            initialTab={catalogTab}
+            metadata={metadata}
+            questions={questions}
+            bookmarks={bookmarks}
+            history={history}
+            aggregates={aggregates}
+            onStartPaper={(p) => openInstructions(buildYearPaperTest(questions, p))}
+            onStartSubject={(subj, opts) => openInstructions(buildSubjectTest(questions, subj, opts))}
+            onStartTopic={(subj, topic) => openInstructions(buildTopicTest(questions, subj, topic))}
+            onStartBookmarks={() => openInstructions(buildBookmarksTest(questions, bookmarks))}
+            onStartWeakDrill={() => handleStartWeakDrill()}
+          />
+        )}
+
+        {view === 'custom' && (
+          <CustomTestView
+            metadata={metadata}
+            questions={questions}
+            onLaunchCustom={(cfg) => openInstructions(buildCustomTest(questions, cfg))}
+          />
+        )}
+
+        {view === 'result' && (
+          <ResultView
+            attempt={activeAttempt}
+            questionsById={questionsById}
+            bookmarks={bookmarks}
+            onToggleBookmark={handleToggleBookmark}
+            onBack={() => handleNavigate('tests', 'year')}
+            onReattempt={handleReattempt}
+            onDrillWeakTopics={handleStartWeakDrill}
+          />
+        )}
+
+        {view === 'analytics' && (
+          <AnalyticsView
+            metadata={metadata}
+            aggregates={aggregates}
+            onStartWeakDrill={() => handleStartWeakDrill()}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {view === 'history' && (
+          <HistoryView
+            history={history}
+            onOpenReport={(h) => {
+              setActiveAttempt(h);
+              setView('result');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onReattempt={handleReattempt}
+            onDeleteAttempt={(id) => setHistory(deleteHistoryAttempt(id))}
+            onClearAll={() => setHistory(clearAllHistory())}
+            onNavigate={handleNavigate}
+          />
+        )}
+      </div>
+
+      {/* Footer */}
+      <footer className="mt-10 border-t border-slate-200 bg-white py-6 text-center text-xs text-slate-500">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <p>
+            <strong className="text-slate-700">GATE CSE PYQ Test Platform (2010–2026)</strong> ·{' '}
+            {metadata.totalQuestions.toLocaleString()} verified questions across {metadata.totalPapers} complete 65-question papers.
+          </p>
+          <p className="mt-1 text-[11px] text-slate-400">
+            Questions sourced from official GATE CS/IT papers archive with direct GATE Overflow solution references. Progress is saved locally in your browser.
+          </p>
+        </div>
+      </footer>
+
+      {/* Pre-exam Instructions Modal */}
+      {pendingTest && (
+        <InstructionsModal
+          test={pendingTest}
+          onStart={() => startSessionFromTest(pendingTest)}
+          onClose={() => setPendingTest(null)}
+        />
+      )}
+    </div>
+  );
+}
