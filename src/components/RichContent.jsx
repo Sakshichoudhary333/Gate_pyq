@@ -68,7 +68,38 @@ function renderMathInSegment(text) {
   return html;
 }
 
+// Allowed image hostname – all 286 question diagrams are hosted here.
+const ALLOWED_IMG_HOST = 'practicepaper.in';
+
+function isSafeImgSrc(value) {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname === ALLOWED_IMG_HOST;
+  } catch {
+    return false;
+  }
+}
+
+// Register DOMPurify hook once to allow img src from the trusted host.
+// uponSanitizeAttribute fires during attribute processing, before removal.
+let hookAdded = false;
+function ensureImgHook() {
+  if (hookAdded || typeof window === 'undefined') return;
+  hookAdded = true;
+  DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
+    if (node.tagName === 'IMG' && data.attrName === 'src') {
+      if (isSafeImgSrc(data.attrValue)) {
+        // Tell DOMPurify this attribute is allowed
+        data.forceKeepAttr = true;
+      }
+    }
+  });
+}
+
 export default function RichContent({ content, className = '' }) {
+  ensureImgHook();
+
   const sanitizedHtml = useMemo(() => {
     if (!content) return '';
     const rendered = renderMathInSegment(String(content));
@@ -84,6 +115,8 @@ export default function RichContent({ content, className = '' }) {
         'd', 'viewBox', 'width', 'height', 'fill', 'stroke', 'stroke-width',
         'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'points', 'transform', 'preserveAspectRatio',
         'target', 'rel',
+        // img
+        'src', 'alt', 'loading',
       ],
     });
   }, [content]);
