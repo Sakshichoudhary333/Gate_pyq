@@ -2,11 +2,11 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-export default defineConfig({
-  base: '/Gate_pyq/',
+export default defineConfig(({ command }) => ({
+  base: command === 'build' ? '/Gate_pyq/' : '/',
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
     open: false,
   },
-});
+}));

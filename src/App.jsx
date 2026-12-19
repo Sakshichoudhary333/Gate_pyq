@@ -125,6 +125,11 @@ export default function App() {
     setRevised(unmarkRevised(qid));
   }, []);
 
+  const openInstructions = useCallback((testObj) => {
+    if (!testObj || !testObj.questions || testObj.questions.length === 0) return;
+    setPendingTest(testObj);
+  }, []);
+
   const handleStartRevisionTest = useCallback(
     (importantIds) => {
       if (!importantIds || importantIds.length === 0) return;
@@ -133,11 +138,6 @@ export default function App() {
     },
     [questions, openInstructions]
   );
-
-  const openInstructions = useCallback((testObj) => {
-    if (!testObj || !testObj.questions || testObj.questions.length === 0) return;
-    setPendingTest(testObj);
-  }, []);
 
   const startSessionFromTest = useCallback((testObj) => {
     const firstQ = testObj.questions[0];
