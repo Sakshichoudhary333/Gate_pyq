@@ -8,6 +8,7 @@ import {
   Layers,
   Play,
   SlidersHorizontal,
+  Star,
   Target,
   TrendingUp,
   AlertTriangle,
@@ -20,6 +21,7 @@ export default function HomeView({
   history,
   aggregates,
   bookmarksCount,
+  importantCount,
   inProgress,
   onResume,
   onDiscardInProgress,
@@ -150,7 +152,7 @@ export default function HomeView({
       </section>
 
       {/* Personal Progress Snapshot */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Tests Taken</span>
@@ -209,6 +211,22 @@ export default function HomeView({
               className="font-semibold text-blue-700 hover:underline"
             >
               Review saved PYQs →
+            </button>
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-amber-800">Important Questions</span>
+            <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+          </div>
+          <div className="mt-2 text-2xl font-bold text-amber-900 tabular-nums">{importantCount}</div>
+          <p className="mt-1 text-xs text-amber-800">
+            <button
+              onClick={() => onNavigate('important')}
+              className="font-semibold hover:underline"
+            >
+              Revise important PYQs →
             </button>
           </p>
         </div>

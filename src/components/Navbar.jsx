@@ -5,17 +5,19 @@ import {
   Home,
   SlidersHorizontal,
   GraduationCap,
+  Star,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
   { id: 'home', label: 'Overview', icon: Home },
   { id: 'tests', label: 'Tests', icon: BookOpen },
   { id: 'custom', label: 'Custom Test', icon: SlidersHorizontal },
+  { id: 'important', label: 'Important', icon: Star },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'history', label: 'History', icon: History },
 ];
 
-export default function Navbar({ activeView, onNavigate, historyCount, hasInProgress, onResume }) {
+export default function Navbar({ activeView, onNavigate, historyCount, importantCount, hasInProgress, onResume }) {
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
@@ -57,6 +59,11 @@ export default function Navbar({ activeView, onNavigate, historyCount, hasInProg
                 {item.id === 'history' && historyCount > 0 && (
                   <span className="ml-0.5 rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                     {historyCount}
+                  </span>
+                )}
+                {item.id === 'important' && importantCount > 0 && (
+                  <span className="ml-0.5 rounded-full bg-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                    {importantCount}
                   </span>
                 )}
               </button>
@@ -101,6 +108,11 @@ export default function Navbar({ activeView, onNavigate, historyCount, hasInProg
             >
               <Icon className="h-3.5 w-3.5" />
               {item.label}
+              {item.id === 'important' && importantCount > 0 && (
+                <span className="rounded-full bg-amber-200 px-1 py-0.5 text-[9px] font-semibold text-amber-900 leading-none">
+                  {importantCount}
+                </span>
+              )}
             </button>
           );
         })}

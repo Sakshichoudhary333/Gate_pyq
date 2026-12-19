@@ -173,3 +173,25 @@ export function buildCustomTest(allQuestions, config) {
     questions: qs,
   };
 }
+
+export function buildImportantTest(allQuestions, importantIds, options = {}) {
+  const { shuffle = true, untimed = false } = options;
+  const set = new Set(importantIds);
+  let qs = allQuestions.filter((q) => set.has(q.id));
+  qs = shuffle
+    ? shuffleArray(qs)
+    : [...qs].sort((a, b) => b.year - a.year || a.originalNumber - b.originalNumber);
+  const minutes = Math.max(10, Math.round(qs.length * (180 / 65)));
+  return {
+    testId: `important-revision-${Date.now()}`,
+    title: 'Important Questions Revision',
+    subtitle: `Your ${qs.length} important question${qs.length !== 1 ? 's' : ''} · Revision Test`,
+    mode: 'important',
+    isFullMock: false,
+    durationSeconds: untimed ? 0 : minutes * 60,
+    untimed,
+    sections: [...new Set(qs.map((q) => q.section || 'CS'))],
+    questionIds: qs.map((q) => q.id),
+    questions: qs,
+  };
+}

@@ -9,6 +9,7 @@ import {
   MinusCircle,
   Play,
   RotateCcw,
+  Star,
   Target,
   TrendingDown,
   TrendingUp,
@@ -37,6 +38,8 @@ export default function ResultView({
   questionsById,
   bookmarks,
   onToggleBookmark,
+  important,
+  onToggleImportant,
   onBack,
   onReattempt,
   onDrillWeakTopics,
@@ -526,6 +529,20 @@ export default function ResultView({
                     >
                       <Bookmark className={`h-4 w-4 ${isBookmarked ? 'fill-purple-600' : ''}`} />
                     </button>
+                    {onToggleImportant && (() => {
+                      const isImp = important ? important.includes(q.id) : false;
+                      return (
+                        <button
+                          onClick={() => onToggleImportant(q.id)}
+                          className={`rounded p-1 transition ${
+                            isImp ? 'text-amber-500' : 'text-slate-400 hover:text-amber-500'
+                          }`}
+                          title={isImp ? 'Remove from Important' : 'Mark as Important'}
+                        >
+                          <Star className={`h-4 w-4 ${isImp ? 'fill-amber-500' : ''}`} />
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
 

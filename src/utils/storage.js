@@ -2,6 +2,9 @@ const KEYS = {
   HISTORY: 'gate_cse_pyq_history_v1',
   IN_PROGRESS: 'gate_cse_pyq_in_progress_v1',
   BOOKMARKS: 'gate_cse_pyq_bookmarks_v1',
+  IMPORTANT: 'gate_cse_pyq_important_v1',
+  IMPORTANT_NOTES: 'gate_cse_pyq_important_notes_v1',
+  REVISED: 'gate_cse_pyq_revised_v1',
 };
 
 function safeRead(key, fallback) {
@@ -79,5 +82,106 @@ export function toggleBookmark(questionId) {
   }
   const arr = [...current];
   safeWrite(KEYS.BOOKMARKS, arr);
+  return arr;
+}
+
+// ─── IMPORTANT QUESTIONS ────────────────────────────────────────────────────
+
+/**
+ * Returns array of important question IDs (string[]).
+ */
+export function loadImportant() {
+  const data = safeRead(KEYS.IMPORTANT, []);
+  return Array.isArray(data) ? data : [];
+}
+
+/**
+ * Toggle a question in/out of the important list.
+ * Returns the updated array.
+ */
+export function toggleImportant(questionId) {
+  const current = new Set(loadImportant());
+  if (current.has(questionId)) {
+    current.delete(questionId);
+  } else {
+    current.add(questionId);
+  }
+  const arr = [...current];
+  safeWrite(KEYS.IMPORTANT, arr);
+  return arr;
+}
+
+/**
+ * Remove a question from important entirely.
+ */
+export function removeImportant(questionId) {
+  const updated = loadImportant().filter((id) => id !== questionId);
+  safeWrite(KEYS.IMPORTANT, updated);
+  return updated;
+}
+
+// ─── IMPORTANT QUESTION NOTES ───────────────────────────────────────────────
+
+/**
+ * Returns map of { [questionId]: noteString }.
+ */
+export function loadImportantNotes() {
+  const data = safeRead(KEYS.IMPORTANT_NOTES, {});
+  return data && typeof data === 'object' ? data : {};
+}
+
+/**
+ * Save or delete a note for a question.
+ * Pass null/empty string to clear.
+ */
+export function saveImportantNote(questionId, note) {
+  const notes = loadImportantNotes();
+  if (!note || !note.trim()) {
+    delete notes[questionId];
+  } else {
+    notes[questionId] = note.trim();
+  }
+  safeWrite(KEYS.IMPORTANT_NOTES, notes);
+  return notes;
+}
+
+// ─── REVISION TRACKING ──────────────────────────────────────────────────────
+
+/**
+ * Returns set of question IDs that have been revised (string[]).
+ */
+export function loadRevised() {
+  const data = safeRead(KEYS.REVISED, []);
+  return Array.isArray(data) ? data : [];
+}
+
+/**
+ * Mark a question as revised. Returns updated array.
+ */
+export function markRevised(questionId) {
+  const current = new Set(loadRevised());
+  current.add(questionId);
+  const arr = [...current];
+  safeWrite(KEYS.REVISED, arr);
+  return arr;
+}
+
+/**
+ * Unmark a question as revised. Returns updated array.
+ */
+export function unmarkRevised(questionId) {
+  const updated = loadRevised().filter((id) => id !== questionId);
+  safeWrite(KEYS.REVISED, updated);
+  return updated;
+}
+
+/**
+ * Bulk-mark all supplied IDs as revised (after completing a revision test).
+ */
+export function markAllRevised(questionIds) {
+  const current = new Set(loadRevised());
+  for (const id of questionIds) current.add(id);
+  const arr = [...current];
+  safeWrite(KEYS.REVISED, arr);
   return arr;
 }

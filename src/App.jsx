@@ -9,6 +9,7 @@ import ExamView from './components/ExamView';
 import ResultView from './components/ResultView';
 import AnalyticsView from './components/AnalyticsView';
 import HistoryView from './components/HistoryView';
+import ImportantView from './components/ImportantView';
 import { aggregateHistoryAnalytics, evaluateTest } from './utils/scoring';
 import {
   clearAllHistory,
@@ -16,14 +17,23 @@ import {
   deleteHistoryAttempt,
   loadBookmarks,
   loadHistory,
+  loadImportant,
+  loadImportantNotes,
   loadInProgress,
+  loadRevised,
+  markAllRevised,
+  markRevised,
+  removeImportant,
   saveHistoryAttempt,
   saveInProgress,
   toggleBookmark as toggleBookmarkStorage,
+  toggleImportant as toggleImportantStorage,
+  unmarkRevised,
 } from './utils/storage';
 import {
   buildBookmarksTest,
   buildCustomTest,
+  buildImportantTest,
   buildSubjectTest,
   buildTopicTest,
   buildWeakTopicsTest,
@@ -36,11 +46,14 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  const [view, setView] = useState('home'); // home | tests | custom | exam | result | analytics | history
+  const [view, setView] = useState('home'); // home | tests | custom | exam | result | analytics | history | important
   const [catalogTab, setCatalogTab] = useState('year');
 
   const [history, setHistory] = useState(() => loadHistory());
   const [bookmarks, setBookmarks] = useState(() => loadBookmarks());
+  const [important, setImportant] = useState(() => loadImportant());
+  const [importantNotes, setImportantNotes] = useState(() => loadImportantNotes());
+  const [revised, setRevised] = useState(() => loadRevised());
   const [savedSession, setSavedSession] = useState(() => loadInProgress());
   const [pendingTest, setPendingTest] = useState(null); // shown in InstructionsModal
   const [activeSession, setActiveSession] = useState(null);
@@ -95,6 +108,31 @@ export default function App() {
   const handleToggleBookmark = useCallback((qid) => {
     setBookmarks(toggleBookmarkStorage(qid));
   }, []);
+
+  const handleToggleImportant = useCallback((qid) => {
+    setImportant(toggleImportantStorage(qid));
+  }, []);
+
+  const handleRemoveImportant = useCallback((qid) => {
+    setImportant(removeImportant(qid));
+  }, []);
+
+  const handleMarkRevised = useCallback((qid) => {
+    setRevised(markRevised(qid));
+  }, []);
+
+  const handleUnmarkRevised = useCallback((qid) => {
+    setRevised(unmarkRevised(qid));
+  }, []);
+
+  const handleStartRevisionTest = useCallback(
+    (importantIds) => {
+      if (!importantIds || importantIds.length === 0) return;
+      const testObj = buildImportantTest(questions, importantIds);
+      openInstructions(testObj);
+    },
+    [questions, openInstructions]
+  );
 
   const openInstructions = useCallback((testObj) => {
     if (!testObj || !testObj.questions || testObj.questions.length === 0) return;
@@ -194,6 +232,20 @@ export default function App() {
     setSavedSession(null);
     setActiveSession(null);
     setActiveAttempt(attempt);
+
+    // If this was a revision test (mode='important'), mark all attempted questions as revised
+    if (finalSession.mode === 'important') {
+      const attemptedIds = finalSession.questions
+        .filter((q) => {
+          const r = finalSession.responses[q.id];
+          return r !== undefined && r !== null && String(r).trim() !== '';
+        })
+        .map((q) => q.id);
+      if (attemptedIds.length > 0) {
+        setRevised(markAllRevised(attemptedIds));
+      }
+    }
+
     setView('result');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
@@ -262,6 +314,8 @@ export default function App() {
         session={activeSession}
         bookmarks={bookmarks}
         onToggleBookmark={handleToggleBookmark}
+        important={important}
+        onToggleImportant={handleToggleImportant}
         onUpdateSession={handleUpdateSession}
         onSubmitExam={handleSubmitExam}
         onExitExam={handleExitExam}
@@ -275,6 +329,7 @@ export default function App() {
         activeView={view}
         onNavigate={handleNavigate}
         historyCount={history.length}
+        importantCount={important.length}
         hasInProgress={Boolean(savedSession)}
         onResume={handleResumeSavedSession}
       />
@@ -286,6 +341,7 @@ export default function App() {
             history={history}
             aggregates={aggregates}
             bookmarksCount={bookmarks.length}
+            importantCount={important.length}
             inProgress={savedSession}
             onResume={handleResumeSavedSession}
             onDiscardInProgress={handleDiscardSavedSession}
@@ -326,6 +382,8 @@ export default function App() {
             questionsById={questionsById}
             bookmarks={bookmarks}
             onToggleBookmark={handleToggleBookmark}
+            important={important}
+            onToggleImportant={handleToggleImportant}
             onBack={() => handleNavigate('tests', 'year')}
             onReattempt={handleReattempt}
             onDrillWeakTopics={handleStartWeakDrill}
@@ -352,6 +410,22 @@ export default function App() {
             onReattempt={handleReattempt}
             onDeleteAttempt={(id) => setHistory(deleteHistoryAttempt(id))}
             onClearAll={() => setHistory(clearAllHistory())}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {view === 'important' && (
+          <ImportantView
+            questions={questions}
+            important={important}
+            importantNotes={importantNotes}
+            revised={revised}
+            onToggleImportant={handleToggleImportant}
+            onRemoveImportant={handleRemoveImportant}
+            onSetNotes={setImportantNotes}
+            onMarkRevised={handleMarkRevised}
+            onUnmarkRevised={handleUnmarkRevised}
+            onStartRevisionTest={handleStartRevisionTest}
             onNavigate={handleNavigate}
           />
         )}

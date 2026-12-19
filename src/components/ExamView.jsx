@@ -10,6 +10,7 @@ import {
   LogOut,
   Menu,
   Send,
+  Star,
   User,
   X,
   AlertTriangle,
@@ -38,6 +39,8 @@ export default function ExamView({
   session,
   bookmarks,
   onToggleBookmark,
+  important,
+  onToggleImportant,
   onUpdateSession,
   onSubmitExam,
   onExitExam,
@@ -292,6 +295,7 @@ export default function ExamView({
   };
 
   const isBookmarked = bookmarks.includes(currentQuestion.id);
+  const isImportant = important ? important.includes(currentQuestion.id) : false;
   const currentResp = responses[currentQuestion.id];
   const isTimerDanger = !untimed && remainingSeconds <= 300;
   const isTimerWarn = !untimed && remainingSeconds > 300 && remainingSeconds <= 1800;
@@ -574,6 +578,20 @@ export default function ExamView({
                 <Bookmark className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-purple-600' : ''}`} />
                 <span className="hidden sm:inline">{isBookmarked ? 'Saved' : 'Save'}</span>
               </button>
+              {onToggleImportant && (
+                <button
+                  onClick={() => onToggleImportant(currentQuestion.id)}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition ${
+                    isImportant
+                      ? 'border-amber-400 bg-amber-50 text-amber-700'
+                      : 'border-slate-200 bg-white text-slate-500 hover:text-amber-600 hover:border-amber-300'
+                  }`}
+                  title={isImportant ? 'Remove from Important' : 'Mark as Important'}
+                >
+                  <Star className={`h-3.5 w-3.5 ${isImportant ? 'fill-amber-500 text-amber-500' : ''}`} />
+                  <span className="hidden sm:inline">{isImportant ? 'Important' : 'Mark'}</span>
+                </button>
+              )}
             </div>
           </div>
 
