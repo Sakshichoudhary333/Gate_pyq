@@ -2,24 +2,29 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   Calculator,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  ExternalLink,
   FileText,
   Info,
   LogOut,
   Menu,
+  MessageCircle,
+  PlusCircle,
   Send,
   Star,
   User,
   X,
+  XCircle,
   AlertTriangle,
   Delete,
 } from 'lucide-react';
 import RichContent from './RichContent';
 import CalculatorModal from './CalculatorModal';
 import InstructionsModal from './InstructionsModal';
-import { isResponseAttempted } from '../utils/scoring';
+import { evaluateQuestion, formatAnswerLabel, isResponseAttempted } from '../utils/scoring';
 import { formatTimerHMS } from '../utils/testBuilder';
 
 const PALETTE_CLASS = {
@@ -53,6 +58,10 @@ export default function ExamView({
   const [showPaper, setShowPaper] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [showMobilePalette, setShowMobilePalette] = useState(false);
+  const [showAddTime, setShowAddTime] = useState(false);
+  const [addTimeMinutes, setAddTimeMinutes] = useState(15);
+  // checkedAnswers: set of questionIds the user has explicitly checked in practice mode
+  const [checkedAnswers, setCheckedAnswers] = useState({});
   const [activeSection, setActiveSection] = useState(
     questions[currentIndex]?.section || session.sections?.[0] || 'CS'
   );
@@ -294,11 +303,94 @@ export default function ExamView({
     onSubmitExam(sessionRef.current, false);
   };
 
+  // ── Add extra time ──────────────────────────────────────────────────────────
+  const handleAddTime = (extraMinutes) => {
+    const cur = sessionRef.current;
+    const addSecs = extraMinutes * 60;
+    const updated = {
+      ...cur,
+      remainingSeconds: (cur.remainingSeconds ?? 0) + addSecs,
+      durationSeconds: (cur.durationSeconds ?? 0) + addSecs,
+    };
+    onUpdateSession(updated);
+    setShowAddTime(false);
+  };
+
+  // ── Check Answer: available in all test modes ───────────────────────────────
+  const handleCheckAnswer = () => {
+    const cur = sessionRef.current;
+    const q = cur.questions[cur.currentIndex];
+    if (!q) return;
+    const attempted = isResponseAttempted(q, cur.responses[q.id]);
+    const nextStatuses = {
+      ...cur.statuses,
+      [q.id]: attempted ? 'answered' : 'not-answered',
+    };
+    onUpdateSession({ ...cur, statuses: nextStatuses });
+    setCheckedAnswers((prev) => ({ ...prev, [q.id]: true }));
+  };
+
+  // ── ChatGPT URL builder (exam mode — no result yet, just question context) ──
+  const buildExamChatGPTUrl = (q, userResp) => {
+    // Strip HTML tags for plain-text prompt
+    const stripHtml = (html) =>
+      String(html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+
+    const qText = stripHtml(q.text);
+    const optionsText =
+      q.options
+        ? q.options.map((o) => `${o.key}. ${stripHtml(o.text)}`).join('\n')
+        : '';
+    const myAnswer =
+      userResp !== undefined && userResp !== null && String(userResp).trim() !== ''
+        ? String(Array.isArray(userResp) ? userResp.join(', ') : userResp)
+        : 'Not answered yet';
+
+    const prompt = [
+      `I am preparing for GATE CSE ${q.year}${q.set ? ` Set ${q.set}` : ''}.`,
+      ``,
+      `Question (${q.type}, ${q.marks} mark${q.marks > 1 ? 's' : ''}):`,
+      `Subject: ${q.subject} | Topic: ${q.topic}`,
+      ``,
+      qText,
+      optionsText ? `\nOptions:\n${optionsText}` : '',
+      ``,
+      `My selected answer: ${myAnswer}`,
+      ``,
+      `Please explain the correct approach to solve this question step by step.`,
+    ]
+      .filter((l) => l !== undefined)
+      .join('\n')
+      .trim();
+
+    return `https://chatgpt.com/?q=${encodeURIComponent(prompt)}`;
+  };
+
   const isBookmarked = bookmarks.includes(currentQuestion.id);
   const isImportant = important ? important.includes(currentQuestion.id) : false;
   const currentResp = responses[currentQuestion.id];
   const isTimerDanger = !untimed && remainingSeconds <= 300;
   const isTimerWarn = !untimed && remainingSeconds > 300 && remainingSeconds <= 1800;
+
+  // Has the user clicked "Save Answer & Check" for this question?
+  const isChecked = Boolean(checkedAnswers[currentQuestion.id]);
+  const checkResult = isChecked
+    ? evaluateQuestion(currentQuestion, currentResp)
+    : null;
+
+  // Which answer keys are correct (for option highlighting after check)
+  const correctKeys = isChecked
+    ? (() => {
+        const a = currentQuestion.answer;
+        if (currentQuestion.type === 'MSQ')
+          return Array.isArray(a) ? a.map((k) => String(k).trim().toUpperCase()) : [];
+        if (currentQuestion.type === 'MCQ')
+          return Array.isArray(a)
+            ? a.map((k) => String(k).trim().toUpperCase())
+            : [String(a).trim().toUpperCase()];
+        return [];
+      })()
+    : [];
 
   const negLabel =
     currentQuestion.type === 'MCQ'
@@ -456,6 +548,18 @@ export default function ExamView({
             </span>
           </div>
 
+          {/* Add Time button (timed tests only) */}
+          {!untimed && (
+            <button
+              onClick={() => { setAddTimeMinutes(15); setShowAddTime(true); }}
+              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1.5 text-xs font-semibold text-blue-100 hover:bg-white/20 transition"
+              title="Add extra time"
+            >
+              <PlusCircle className="h-4 w-4" />
+              <span className="hidden sm:inline">+Time</span>
+            </button>
+          )}
+
           <button
             onClick={() => setShowCalc((v) => !v)}
             className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
@@ -592,6 +696,16 @@ export default function ExamView({
                   <span className="hidden sm:inline">{isImportant ? 'Important' : 'Mark'}</span>
                 </button>
               )}
+              <a
+                href={buildExamChatGPTUrl(currentQuestion, currentResp)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition"
+                title="Ask ChatGPT about this question"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Ask ChatGPT</span>
+              </a>
             </div>
           </div>
 
@@ -617,20 +731,27 @@ export default function ExamView({
                     </div>
                     {currentQuestion.options?.map((opt) => {
                       const selected = currentResp === opt.key;
+                      const isCorrectOpt = isChecked && correctKeys.includes(opt.key);
+                      const isWrongOpt = isChecked && selected && !correctKeys.includes(opt.key);
+                      let cls = 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50';
+                      if (isCorrectOpt) cls = 'border-emerald-500 bg-emerald-50';
+                      else if (isWrongOpt) cls = 'border-rose-500 bg-rose-50';
+                      else if (selected) cls = 'border-blue-600 bg-blue-50/70 shadow-xs';
                       return (
                         <button
                           key={opt.key}
                           type="button"
-                          onClick={() => handleMCQSelect(opt.key)}
-                          className={`flex w-full items-start gap-3 rounded-xl border-2 px-4 py-3.5 text-left transition ${
-                            selected
-                              ? 'border-blue-600 bg-blue-50/70 shadow-xs'
-                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                          }`}
+                          onClick={() => !isChecked && handleMCQSelect(opt.key)}
+                          disabled={isChecked}
+                          className={`flex w-full items-start gap-3 rounded-xl border-2 px-4 py-3.5 text-left transition ${cls} disabled:cursor-default`}
                         >
                           <span
                             className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold ${
-                              selected
+                              isCorrectOpt
+                                ? 'border-emerald-600 bg-emerald-600 text-white'
+                                : isWrongOpt
+                                ? 'border-rose-600 bg-rose-600 text-white'
+                                : selected
                                 ? 'border-blue-600 bg-blue-600 text-white'
                                 : 'border-slate-400 text-slate-700'
                             }`}
@@ -640,6 +761,8 @@ export default function ExamView({
                           <div className="min-w-0 flex-1 text-sm text-slate-900">
                             <RichContent content={opt.text} />
                           </div>
+                          {isCorrectOpt && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />}
+                          {isWrongOpt && <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />}
                         </button>
                       );
                     })}
@@ -653,20 +776,27 @@ export default function ExamView({
                     </div>
                     {currentQuestion.options?.map((opt) => {
                       const selected = Array.isArray(currentResp) && currentResp.includes(opt.key);
+                      const isCorrectOpt = isChecked && correctKeys.includes(opt.key);
+                      const isWrongOpt = isChecked && selected && !correctKeys.includes(opt.key);
+                      let cls = 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50';
+                      if (isCorrectOpt) cls = 'border-emerald-500 bg-emerald-50';
+                      else if (isWrongOpt) cls = 'border-rose-500 bg-rose-50';
+                      else if (selected) cls = 'border-purple-600 bg-purple-50/70 shadow-xs';
                       return (
                         <button
                           key={opt.key}
                           type="button"
-                          onClick={() => handleMSQToggle(opt.key)}
-                          className={`flex w-full items-start gap-3 rounded-xl border-2 px-4 py-3.5 text-left transition ${
-                            selected
-                              ? 'border-purple-600 bg-purple-50/70 shadow-xs'
-                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                          }`}
+                          onClick={() => !isChecked && handleMSQToggle(opt.key)}
+                          disabled={isChecked}
+                          className={`flex w-full items-start gap-3 rounded-xl border-2 px-4 py-3.5 text-left transition ${cls} disabled:cursor-default`}
                         >
                           <span
                             className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 text-xs font-bold ${
-                              selected
+                              isCorrectOpt
+                                ? 'border-emerald-600 bg-emerald-600 text-white'
+                                : isWrongOpt
+                                ? 'border-rose-600 bg-rose-600 text-white'
+                                : selected
                                 ? 'border-purple-600 bg-purple-600 text-white'
                                 : 'border-slate-400 text-slate-700'
                             }`}
@@ -676,6 +806,8 @@ export default function ExamView({
                           <div className="min-w-0 flex-1 text-sm text-slate-900">
                             <RichContent content={opt.text} />
                           </div>
+                          {isCorrectOpt && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />}
+                          {isWrongOpt && <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />}
                         </button>
                       );
                     })}
@@ -691,57 +823,170 @@ export default function ExamView({
                       type="text"
                       inputMode="decimal"
                       value={currentResp ?? ''}
-                      onChange={(e) => handleNATInput(e.target.value)}
+                      onChange={(e) => !isChecked && handleNATInput(e.target.value)}
+                      readOnly={isChecked}
                       placeholder="Enter numeric value"
-                      className="w-full rounded-lg border-2 border-slate-300 bg-white px-3.5 py-2.5 font-mono text-lg font-bold text-slate-900 focus:border-blue-600 focus:outline-none"
+                      className={`w-full rounded-lg border-2 bg-white px-3.5 py-2.5 font-mono text-lg font-bold text-slate-900 focus:outline-none ${
+                        isChecked
+                          ? checkResult?.status === 'correct'
+                            ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                            : checkResult?.status === 'incorrect'
+                            ? 'border-rose-500 bg-rose-50 text-rose-800'
+                            : 'border-slate-300'
+                          : 'border-slate-300 focus:border-blue-600'
+                      }`}
                     />
-                    {/* Authentic TCS iON Virtual Numeric Keypad */}
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '.', '-'].map((k) => (
+                    {/* Virtual keypad — hidden after answer is checked */}
+                    {!isChecked && (
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '.', '-'].map((k) => (
+                          <button
+                            key={k}
+                            type="button"
+                            onClick={() => handleNATKeypad(k)}
+                            className="rounded-md border border-slate-300 bg-white py-2.5 font-mono text-base font-bold text-slate-900 shadow-xs hover:bg-blue-50 active:scale-95"
+                          >
+                            {k}
+                          </button>
+                        ))}
                         <button
-                          key={k}
                           type="button"
-                          onClick={() => handleNATKeypad(k)}
-                          className="rounded-md border border-slate-300 bg-white py-2.5 font-mono text-base font-bold text-slate-900 shadow-xs hover:bg-blue-50 active:scale-95"
+                          onClick={() => handleNATKeypad('BKSP')}
+                          className="col-span-2 inline-flex items-center justify-center gap-1 rounded-md border border-amber-300 bg-amber-50 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
                         >
-                          {k}
+                          <Delete className="h-4 w-4" /> Backspace
                         </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => handleNATKeypad('BKSP')}
-                        className="col-span-2 inline-flex items-center justify-center gap-1 rounded-md border border-amber-300 bg-amber-50 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
-                      >
-                        <Delete className="h-4 w-4" /> Backspace
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleNATKeypad('CLEAR')}
-                        className="rounded-md border border-rose-300 bg-rose-50 py-2 text-xs font-bold text-rose-800 hover:bg-rose-100"
-                      >
-                        Clear All
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => handleNATKeypad('CLEAR')}
+                          className="rounded-md border border-rose-300 bg-rose-50 py-2 text-xs font-bold text-rose-800 hover:bg-rose-100"
+                        >
+                          Clear All
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
+
+              {/* ── INLINE CHECK RESULT (practice mode only, shown after clicking Check Answer) ── */}
+              {isChecked && checkResult && (
+                <div
+                  className={`rounded-xl border p-4 space-y-3 ${
+                    checkResult.status === 'correct'
+                      ? 'border-emerald-300 bg-emerald-50'
+                      : checkResult.status === 'incorrect'
+                      ? 'border-rose-300 bg-rose-50'
+                      : 'border-slate-300 bg-slate-50'
+                  }`}
+                >
+                  {/* Result badge */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      {checkResult.status === 'correct' ? (
+                        <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                      ) : checkResult.status === 'incorrect' ? (
+                        <XCircle className="h-5 w-5 text-rose-600" />
+                      ) : (
+                        <span className="h-5 w-5 rounded-full border-2 border-slate-400" />
+                      )}
+                      <span
+                        className={`text-sm font-extrabold ${
+                          checkResult.status === 'correct'
+                            ? 'text-emerald-800'
+                            : checkResult.status === 'incorrect'
+                            ? 'text-rose-800'
+                            : 'text-slate-700'
+                        }`}
+                      >
+                        {checkResult.status === 'correct'
+                          ? 'Correct!'
+                          : checkResult.status === 'incorrect'
+                          ? 'Incorrect'
+                          : 'Not Attempted'}
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${
+                          checkResult.marksAwarded > 0
+                            ? 'bg-emerald-200 text-emerald-900'
+                            : checkResult.marksAwarded < 0
+                            ? 'bg-rose-200 text-rose-900'
+                            : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {checkResult.marksAwarded > 0 ? '+' : ''}
+                        {Math.round(checkResult.marksAwarded * 100) / 100} marks
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      <span className="font-semibold">Correct answer: </span>
+                      <span className="font-bold text-emerald-800">
+                        {formatAnswerLabel(currentQuestion)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Explanation */}
+                  {currentQuestion.explanation ? (
+                    <div className="rounded-lg border border-blue-100 bg-white p-3.5 text-xs text-slate-800 sm:text-sm">
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span className="font-bold text-blue-950">Explanation</span>
+                        {currentQuestion.sourceUrl && (
+                          <a
+                            href={currentQuestion.sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline"
+                          >
+                            GATE Overflow <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
+                      <RichContent content={currentQuestion.explanation} />
+                    </div>
+                  ) : currentQuestion.sourceUrl ? (
+                    <a
+                      href={currentQuestion.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"
+                    >
+                      View solution on GATE Overflow <ExternalLink className="h-3 w-3" />
+                    </a>
+                  ) : null}
+                </div>
+              )}
             </div>
           </div>
 
           {/* BOTTOM ACTION BAR */}
           <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-300 bg-[#F8FAFC] px-3 py-2.5 sm:px-6">
             <div className="flex flex-wrap items-center gap-2">
+              {/* Mark for Review only makes sense before checking */}
+              {!isChecked && (
+                <button
+                  onClick={handleMarkAndNext}
+                  className="rounded-md border border-purple-300 bg-purple-50 px-3 py-2 text-xs font-bold text-purple-800 transition hover:bg-purple-100 sm:text-sm"
+                >
+                  Mark for Review &amp; Next
+                </button>
+              )}
               <button
-                onClick={handleMarkAndNext}
-                className="rounded-md border border-purple-300 bg-purple-50 px-3 py-2 text-xs font-bold text-purple-800 transition hover:bg-purple-100 sm:text-sm"
-              >
-                Mark for Review &amp; Next
-              </button>
-              <button
-                onClick={handleClearResponse}
+                onClick={() => {
+                  if (isChecked) {
+                    setCheckedAnswers((prev) => {
+                      const next = { ...prev };
+                      delete next[currentQuestion.id];
+                      return next;
+                    });
+                    handleClearResponse();
+                  } else {
+                    handleClearResponse();
+                  }
+                }}
                 className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 sm:text-sm"
               >
-                Clear Response
+                {isChecked ? 'Try Again' : 'Clear Response'}
               </button>
             </div>
 
@@ -754,6 +999,20 @@ export default function ExamView({
                 <ChevronLeft className="h-4 w-4" />
                 Previous
               </button>
+
+              {/* Save Answer & Check → shown when no answer checked yet */}
+              {!isChecked && (
+                <button
+                  onClick={handleCheckAnswer}
+                  disabled={!isResponseAttempted(currentQuestion, currentResp)}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  Save &amp; Check Answer
+                </button>
+              )}
+
+              {/* Save & Next → always present so user can skip or move after checking */}
               <button
                 onClick={handleSaveAndNext}
                 className="inline-flex items-center gap-1 rounded-md bg-[#0B2D5C] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#103d7a] sm:text-sm"
@@ -761,9 +1020,10 @@ export default function ExamView({
                 {currentIndex === questions.length - 1 ? 'Save' : 'Save & Next'}
                 {currentIndex < questions.length - 1 && <ChevronRight className="h-4 w-4" />}
               </button>
+
               <button
                 onClick={() => setShowSubmitConfirm(true)}
-                className="rounded-md bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 lg:hidden"
+                className="rounded-md bg-rose-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700 lg:hidden"
               >
                 Submit
               </button>
@@ -899,6 +1159,92 @@ export default function ExamView({
                 >
                   <Send className="h-4 w-4" />
                   Confirm &amp; Submit
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADD TIME MODAL */}
+      {showAddTime && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-[#0B2D5C] px-5 py-4 text-white">
+              <div className="flex items-center gap-2">
+                <Clock className="h-5 w-5 text-sky-300" />
+                <h2 className="text-base font-bold">Add Extra Time</h2>
+              </div>
+              <button
+                onClick={() => setShowAddTime(false)}
+                className="rounded p-1 hover:bg-white/15"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-5 p-6">
+              <p className="text-sm text-slate-600">
+                Choose how many minutes to add to the remaining countdown. Your answers and progress will not be affected.
+              </p>
+
+              {/* Quick presets */}
+              <div className="grid grid-cols-4 gap-2">
+                {[5, 10, 15, 20, 30, 45, 60, 90].map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => setAddTimeMinutes(m)}
+                    className={`rounded-lg border py-2 text-sm font-bold transition ${
+                      addTimeMinutes === m
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-400 hover:bg-blue-50'
+                    }`}
+                  >
+                    {m}m
+                  </button>
+                ))}
+              </div>
+
+              {/* Custom input */}
+              <div className="flex items-center gap-3">
+                <label className="shrink-0 text-xs font-semibold text-slate-600">
+                  Custom (minutes):
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={180}
+                  value={addTimeMinutes}
+                  onChange={(e) => {
+                    const v = Math.max(1, Math.min(180, Number(e.target.value) || 1));
+                    setAddTimeMinutes(v);
+                  }}
+                  className="w-20 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-bold text-slate-900 focus:border-blue-500 focus:outline-none tabular-nums"
+                />
+              </div>
+
+              <div className="rounded-lg bg-sky-50 border border-sky-200 px-4 py-2.5 text-xs text-sky-900">
+                Current time remaining:{' '}
+                <strong>{formatTimerHMS(sessionRef.current.remainingSeconds ?? 0)}</strong>
+                {' → '}
+                After adding:{' '}
+                <strong>
+                  {formatTimerHMS((sessionRef.current.remainingSeconds ?? 0) + addTimeMinutes * 60)}
+                </strong>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  onClick={() => setShowAddTime(false)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => handleAddTime(addTimeMinutes)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-5 py-2 text-sm font-bold text-white hover:bg-blue-800"
+                >
+                  <PlusCircle className="h-4 w-4" />
+                  Add {addTimeMinutes} min
                 </button>
               </div>
             </div>

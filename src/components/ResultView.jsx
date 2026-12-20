@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  MessageCircle,
   MinusCircle,
   Play,
   RotateCcw,
@@ -49,6 +50,51 @@ export default function ResultView({
   const [filterType, setFilterType] = useState('ALL');
 
   const summary = attempt?.summary;
+
+  // ── ChatGPT URL builder ──────────────────────────────────────────────────────
+  const buildChatGPTUrl = (q, res) => {
+    const stripHtml = (html) =>
+      String(html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+
+    const qText = stripHtml(q.text);
+    const optionsText =
+      q.options
+        ? q.options.map((o) => `  ${o.key}. ${stripHtml(o.text)}`).join('\n')
+        : '';
+
+    const myAnswer =
+      res && res.attempted
+        ? formatUserResponseLabel(q, res.userResponse)
+        : 'Not attempted';
+    const correctAnswer = formatAnswerLabel(q);
+    const explanation = q.explanation ? stripHtml(q.explanation) : '';
+
+    const resultLine =
+      res?.status === 'correct'
+        ? '✅ I got this correct.'
+        : res?.status === 'incorrect'
+        ? `❌ I got this wrong. My answer was: ${myAnswer}`
+        : '⬜ I did not attempt this question.';
+
+    const prompt = [
+      `I am reviewing GATE CSE ${q.year}${q.set ? ` Set ${q.set}` : ''} — ${q.subject} (${q.topic}).`,
+      ``,
+      `Question (${q.type}, ${q.marks} mark${q.marks > 1 ? 's' : ''}):`,
+      qText,
+      optionsText ? `\nOptions:\n${optionsText}` : '',
+      ``,
+      `Official correct answer: ${correctAnswer}`,
+      resultLine,
+      explanation ? `\nOfficial explanation: ${explanation}` : '',
+      ``,
+      `Please explain the complete solution step by step, including why the correct answer is right and why the wrong options are incorrect.`,
+    ]
+      .filter((l) => l !== undefined)
+      .join('\n')
+      .trim();
+
+    return `https://chatgpt.com/?q=${encodeURIComponent(prompt)}`;
+  };
 
   const subjectChartData = useMemo(() => {
     if (!summary) return [];
@@ -543,6 +589,16 @@ export default function ResultView({
                         </button>
                       );
                     })()}
+                    <a
+                      href={buildChatGPTUrl(q, res)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 transition"
+                      title="Ask ChatGPT to explain this question"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>Ask ChatGPT</span>
+                    </a>
                   </div>
                 </div>
 
@@ -611,17 +667,29 @@ export default function ResultView({
                   <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-4 text-xs sm:text-sm text-slate-800">
                     <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold text-blue-950">Explanation &amp; Solution</span>
-                      {q.sourceUrl && (
+                      <div className="flex items-center gap-2">
                         <a
-                          href={q.sourceUrl}
+                          href={buildChatGPTUrl(q, res)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-md bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 border border-blue-200 hover:bg-blue-100"
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 transition"
+                          title="Ask ChatGPT to explain this question"
                         >
-                          GATE Overflow Discussion
-                          <ExternalLink className="h-3 w-3" />
+                          <MessageCircle className="h-3 w-3" />
+                          Ask ChatGPT
                         </a>
-                      )}
+                        {q.sourceUrl && (
+                          <a
+                            href={q.sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-md bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 border border-blue-200 hover:bg-blue-100"
+                          >
+                            GATE Overflow Discussion
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
                     </div>
                     {q.explanation ? (
                       <RichContent content={q.explanation} className="text-slate-800" />
