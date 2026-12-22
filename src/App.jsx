@@ -159,6 +159,71 @@ export default function App() {
     setAnswerUploads(updated);
   }, []);
 
+  // Handlers for modifying uploads in ResultView (after test submission)
+  const handleSaveAnswerUploadInResult = useCallback((attemptId, questionId, dataUrl, fileName, fileType) => {
+    const updatedHistory = history.map(attempt => {
+      if (attempt.id !== attemptId) return attempt;
+      const currentUploads = attempt.answerUploads?.[questionId] || [];
+      return {
+        ...attempt,
+        answerUploads: {
+          ...(attempt.answerUploads || {}),
+          [questionId]: [
+            ...currentUploads,
+            { dataUrl, fileName, fileType, uploadedAt: new Date().toISOString() },
+          ],
+        },
+      };
+    });
+    setHistory(updatedHistory);
+    saveHistoryAttempt(updatedHistory.find(a => a.id === attemptId));
+    // Also update global answerUploads
+    handleSaveAnswerUpload(questionId, dataUrl, fileName, fileType);
+  }, [history, handleSaveAnswerUpload]);
+
+  const handleReorderAnswerUploadsInResult = useCallback((attemptId, questionId, newOrder) => {
+    const updatedHistory = history.map(attempt => {
+      if (attempt.id !== attemptId) return attempt;
+      const currentUploads = attempt.answerUploads?.[questionId] || [];
+      const reordered = newOrder.map((idx) => currentUploads[idx]);
+      return {
+        ...attempt,
+        answerUploads: {
+          ...(attempt.answerUploads || {}),
+          [questionId]: reordered,
+        },
+      };
+    });
+    setHistory(updatedHistory);
+    saveHistoryAttempt(updatedHistory.find(a => a.id === attemptId));
+    // Also update global answerUploads
+    handleReorderAnswerUploads(questionId, newOrder);
+  }, [history, handleReorderAnswerUploads]);
+
+  const handleDeleteAnswerUploadInResult = useCallback((attemptId, questionId, index) => {
+    const updatedHistory = history.map(attempt => {
+      if (attempt.id !== attemptId) return attempt;
+      const currentUploads = attempt.answerUploads?.[questionId] || [];
+      const filtered = currentUploads.filter((_, i) => i !== index);
+      const updated = {
+        ...attempt,
+        answerUploads: {
+          ...(attempt.answerUploads || {}),
+        },
+      };
+      if (filtered.length === 0) {
+        delete updated.answerUploads[questionId];
+      } else {
+        updated.answerUploads[questionId] = filtered;
+      }
+      return updated;
+    });
+    setHistory(updatedHistory);
+    saveHistoryAttempt(updatedHistory.find(a => a.id === attemptId));
+    // Also update global answerUploads
+    handleDeleteAnswerUpload(questionId, index);
+  }, [history, handleDeleteAnswerUpload]);
+
   const openInstructions = useCallback((testObj) => {
     if (!testObj || !testObj.questions || testObj.questions.length === 0) return;
     setPendingTest(testObj);
@@ -486,6 +551,9 @@ export default function App() {
             onBack={() => handleNavigate('tests', 'year')}
             onReattempt={handleReattempt}
             onDrillWeakTopics={handleStartWeakDrill}
+            onSaveAnswerUpload={handleSaveAnswerUploadInResult}
+            onReorderAnswerUploads={handleReorderAnswerUploadsInResult}
+            onDeleteAnswerUpload={handleDeleteAnswerUploadInResult}
           />
         )}
 

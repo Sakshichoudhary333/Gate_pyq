@@ -45,6 +45,9 @@ export default function ResultView({
   onBack,
   onReattempt,
   onDrillWeakTopics,
+  onSaveAnswerUpload,
+  onReorderAnswerUploads,
+  onDeleteAnswerUpload,
 }) {
   const answerUploads = attempt?.answerUploads || {};
   // Ensure each question has an array
@@ -52,6 +55,24 @@ export default function ResultView({
   for (const [qid, value] of Object.entries(answerUploads)) {
     normalizedUploads[qid] = Array.isArray(value) ? value : value ? [value] : [];
   }
+
+  const handleSaveUpload = (questionId, dataUrl, fileName, fileType) => {
+    if (onSaveAnswerUpload) {
+      onSaveAnswerUpload(attempt.id, questionId, dataUrl, fileName, fileType);
+    }
+  };
+
+  const handleReorderUploads = (questionId, newOrder) => {
+    if (onReorderAnswerUploads) {
+      onReorderAnswerUploads(attempt.id, questionId, newOrder);
+    }
+  };
+
+  const handleDeleteUpload = (questionId, index) => {
+    if (onDeleteAnswerUpload) {
+      onDeleteAnswerUpload(attempt.id, questionId, index);
+    }
+  };
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterSubject, setFilterSubject] = useState('ALL');
   const [filterType, setFilterType] = useState('ALL');
@@ -721,15 +742,27 @@ export default function ResultView({
                     )}
                   </div>
 
-                  {/* Uploaded Answer (read-only) */}
+                  {/* Uploaded Answer (editable after submission) */}
                   {normalizedUploads[q.id] && normalizedUploads[q.id].length > 0 && (
                     <AnswerUpload
                       questionId={q.id}
                       uploads={normalizedUploads[q.id]}
-                      onSave={() => {}}
-                      onReorder={() => {}}
-                      onDelete={() => {}}
-                      disabled={true}
+                      onSave={handleSaveUpload}
+                      onReorder={handleReorderUploads}
+                      onDelete={handleDeleteUpload}
+                      disabled={false}
+                    />
+                  )}
+
+                  {/* Upload section for questions without uploads yet */}
+                  {(!normalizedUploads[q.id] || normalizedUploads[q.id].length === 0) && (
+                    <AnswerUpload
+                      questionId={q.id}
+                      uploads={[]}
+                      onSave={handleSaveUpload}
+                      onReorder={handleReorderUploads}
+                      onDelete={handleDeleteUpload}
+                      disabled={false}
                     />
                   )}
                 </div>

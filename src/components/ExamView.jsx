@@ -879,7 +879,7 @@ export default function ExamView({
                   onSave={onSaveAnswerUpload}
                   onReorder={onReorderAnswerUploads}
                   onDelete={onDeleteAnswerUpload}
-                  disabled={isChecked}
+                  disabled={false}
                 />
               </div>
 
