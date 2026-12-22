@@ -26,6 +26,7 @@ import {
   markAllRevised,
   markRevised,
   removeImportant,
+  reorderAnswerUploads,
   saveAnswerUpload,
   saveBulkAnswerUploads,
   saveHistoryAttempt,
@@ -53,7 +54,20 @@ export default function App() {
   const [view, setView] = useState('home'); // home | tests | custom | exam | result | analytics | history | important
   const [catalogTab, setCatalogTab] = useState('year');
 
-  const [history, setHistory] = useState(() => loadHistory());
+  const [history, setHistory] = useState(() => {
+    const h = loadHistory();
+    // Normalize answerUploads in history to ensure arrays
+    return h.map(attempt => {
+      const normalizedUploads = {};
+      for (const [qid, value] of Object.entries(attempt.answerUploads || {})) {
+        normalizedUploads[qid] = Array.isArray(value) ? value : value ? [value] : [];
+      }
+      return {
+        ...attempt,
+        answerUploads: normalizedUploads,
+      };
+    });
+  });
   const [bookmarks, setBookmarks] = useState(() => loadBookmarks());
   const [important, setImportant] = useState(() => loadImportant());
   const [importantNotes, setImportantNotes] = useState(() => loadImportantNotes());
@@ -135,8 +149,13 @@ export default function App() {
     setAnswerUploads(updated);
   }, []);
 
-  const handleDeleteAnswerUpload = useCallback((questionId) => {
-    const updated = deleteAnswerUpload(questionId);
+  const handleReorderAnswerUploads = useCallback((questionId, newOrder) => {
+    const updated = reorderAnswerUploads(questionId, newOrder);
+    setAnswerUploads(updated);
+  }, []);
+
+  const handleDeleteAnswerUpload = useCallback((questionId, index) => {
+    const updated = deleteAnswerUpload(questionId, index);
     setAnswerUploads(updated);
   }, []);
 
@@ -190,25 +209,53 @@ export default function App() {
   const handleSaveAnswerUploadInSession = useCallback((questionId, dataUrl, fileName, fileType) => {
     handleSaveAnswerUpload(questionId, dataUrl, fileName, fileType);
     if (activeSession) {
+      const currentUploads = activeSession.answerUploads?.[questionId] || [];
       const updated = {
         ...activeSession,
         answerUploads: {
           ...(activeSession.answerUploads || {}),
-          [questionId]: { dataUrl, fileName, fileType, uploadedAt: new Date().toISOString() },
+          [questionId]: [
+            ...currentUploads,
+            { dataUrl, fileName, fileType, uploadedAt: new Date().toISOString() },
+          ],
         },
       };
       handleUpdateSession(updated);
     }
   }, [activeSession, handleUpdateSession, handleSaveAnswerUpload]);
 
-  const handleDeleteAnswerUploadInSession = useCallback((questionId) => {
-    handleDeleteAnswerUpload(questionId);
+  const handleReorderAnswerUploadsInSession = useCallback((questionId, newOrder) => {
+    handleReorderAnswerUploads(questionId, newOrder);
     if (activeSession) {
+      const currentUploads = activeSession.answerUploads?.[questionId] || [];
+      const reordered = newOrder.map((idx) => currentUploads[idx]);
       const updated = {
         ...activeSession,
-        answerUploads: { ...(activeSession.answerUploads || {}) },
+        answerUploads: {
+          ...(activeSession.answerUploads || {}),
+          [questionId]: reordered,
+        },
       };
-      delete updated.answerUploads[questionId];
+      handleUpdateSession(updated);
+    }
+  }, [activeSession, handleUpdateSession, handleReorderAnswerUploads]);
+
+  const handleDeleteAnswerUploadInSession = useCallback((questionId, index) => {
+    handleDeleteAnswerUpload(questionId, index);
+    if (activeSession) {
+      const currentUploads = activeSession.answerUploads?.[questionId] || [];
+      const filtered = currentUploads.filter((_, i) => i !== index);
+      const updated = {
+        ...activeSession,
+        answerUploads: {
+          ...(activeSession.answerUploads || {}),
+        },
+      };
+      if (filtered.length === 0) {
+        delete updated.answerUploads[questionId];
+      } else {
+        updated.answerUploads[questionId] = filtered;
+      }
       handleUpdateSession(updated);
     }
   }, [activeSession, handleUpdateSession, handleDeleteAnswerUpload]);
@@ -223,9 +270,15 @@ export default function App() {
       setSavedSession(null);
       return;
     }
+    // Normalize answerUploads to ensure arrays
+    const normalizedUploads = {};
+    for (const [qid, value] of Object.entries(savedSession.answerUploads || {})) {
+      normalizedUploads[qid] = Array.isArray(value) ? value : value ? [value] : [];
+    }
     setActiveSession({
       ...savedSession,
       questions: restoredQs,
+      answerUploads: normalizedUploads,
     });
     setView('exam');
   }, [savedSession, questions.length, questionsById]);
@@ -363,6 +416,7 @@ export default function App() {
         onSubmitExam={handleSubmitExam}
         onExitExam={handleExitExam}
         onSaveAnswerUpload={handleSaveAnswerUploadInSession}
+        onReorderAnswerUploads={handleReorderAnswerUploadsInSession}
         onDeleteAnswerUpload={handleDeleteAnswerUploadInSession}
       />
     );

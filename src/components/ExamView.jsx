@@ -51,6 +51,7 @@ export default function ExamView({
   onSubmitExam,
   onExitExam,
   onSaveAnswerUpload,
+  onReorderAnswerUploads,
   onDeleteAnswerUpload,
 }) {
   const { questions, responses, statuses, timeSpentMap, currentIndex, remainingSeconds, untimed, answerUploads: sessionAnswerUploads = {} } =
@@ -874,8 +875,9 @@ export default function ExamView({
                 {/* ANSWER UPLOAD SECTION */}
                 <AnswerUpload
                   questionId={currentQuestion.id}
-                  upload={sessionAnswerUploads[currentQuestion.id] || null}
+                  uploads={sessionAnswerUploads[currentQuestion.id] || []}
                   onSave={onSaveAnswerUpload}
+                  onReorder={onReorderAnswerUploads}
                   onDelete={onDeleteAnswerUpload}
                   disabled={isChecked}
                 />

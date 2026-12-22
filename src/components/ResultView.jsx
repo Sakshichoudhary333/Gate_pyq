@@ -47,6 +47,11 @@ export default function ResultView({
   onDrillWeakTopics,
 }) {
   const answerUploads = attempt?.answerUploads || {};
+  // Ensure each question has an array
+  const normalizedUploads = {};
+  for (const [qid, value] of Object.entries(answerUploads)) {
+    normalizedUploads[qid] = Array.isArray(value) ? value : value ? [value] : [];
+  }
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterSubject, setFilterSubject] = useState('ALL');
   const [filterType, setFilterType] = useState('ALL');
@@ -717,11 +722,12 @@ export default function ResultView({
                   </div>
 
                   {/* Uploaded Answer (read-only) */}
-                  {answerUploads[q.id] && (
+                  {normalizedUploads[q.id] && normalizedUploads[q.id].length > 0 && (
                     <AnswerUpload
                       questionId={q.id}
-                      upload={answerUploads[q.id]}
+                      uploads={normalizedUploads[q.id]}
                       onSave={() => {}}
+                      onReorder={() => {}}
                       onDelete={() => {}}
                       disabled={true}
                     />

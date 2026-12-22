@@ -190,36 +190,72 @@ export function markAllRevised(questionIds) {
 // ─── ANSWER UPLOADS ─────────────────────────────────────────────────────────
 
 /**
- * Returns map of { questionId: { dataUrl, fileName, fileType, uploadedAt } }
- * Stores uploaded answer images/PDFs for each question.
+ * Returns map of { questionId: [{ dataUrl, fileName, fileType, uploadedAt }] }
+ * Stores uploaded answer images/PDFs for each question (multiple uploads supported).
  */
 export function loadAnswerUploads() {
   const data = safeRead(KEYS.ANSWER_UPLOADS, {});
-  return data && typeof data === 'object' ? data : {};
+  // Ensure each question has an array
+  const result = {};
+  for (const [qid, value] of Object.entries(data || {})) {
+    result[qid] = Array.isArray(value) ? value : value ? [value] : [];
+  }
+  return result;
 }
 
 /**
- * Save an uploaded answer for a question.
+ * Add an uploaded answer for a question (supports multiple uploads).
  * dataUrl: base64 encoded image/PDF data
  * fileName: original file name
  * fileType: MIME type (e.g., 'image/jpeg', 'application/pdf')
  */
 export function saveAnswerUpload(questionId, dataUrl, fileName, fileType) {
   const uploads = loadAnswerUploads();
-  uploads[questionId] = {
+  if (!uploads[questionId]) {
+    uploads[questionId] = [];
+  }
+  uploads[questionId].push({
     dataUrl,
     fileName,
     fileType,
     uploadedAt: new Date().toISOString(),
-  };
+  });
   safeWrite(KEYS.ANSWER_UPLOADS, uploads);
   return uploads;
 }
 
 /**
- * Delete an uploaded answer for a question.
+ * Reorder uploads for a question.
+ * questionId: the question ID
+ * newOrder: array of upload indices in the desired order
  */
-export function deleteAnswerUpload(questionId) {
+export function reorderAnswerUploads(questionId, newOrder) {
+  const uploads = loadAnswerUploads();
+  if (!uploads[questionId]) return uploads;
+  const currentUploads = uploads[questionId];
+  uploads[questionId] = newOrder.map((idx) => currentUploads[idx]);
+  safeWrite(KEYS.ANSWER_UPLOADS, uploads);
+  return uploads;
+}
+
+/**
+ * Delete a specific uploaded answer for a question by index.
+ */
+export function deleteAnswerUpload(questionId, index) {
+  const uploads = loadAnswerUploads();
+  if (!uploads[questionId]) return uploads;
+  uploads[questionId] = uploads[questionId].filter((_, i) => i !== index);
+  if (uploads[questionId].length === 0) {
+    delete uploads[questionId];
+  }
+  safeWrite(KEYS.ANSWER_UPLOADS, uploads);
+  return uploads;
+}
+
+/**
+ * Delete all uploads for a question.
+ */
+export function deleteAllAnswerUploads(questionId) {
   const uploads = loadAnswerUploads();
   delete uploads[questionId];
   safeWrite(KEYS.ANSWER_UPLOADS, uploads);
@@ -228,7 +264,7 @@ export function deleteAnswerUpload(questionId) {
 
 /**
  * Bulk save answer uploads (e.g., when submitting a test).
- * uploads: { questionId: { dataUrl, fileName, fileType, uploadedAt } }
+ * uploads: { questionId: [{ dataUrl, fileName, fileType, uploadedAt }] }
  */
 export function saveBulkAnswerUploads(uploads) {
   safeWrite(KEYS.ANSWER_UPLOADS, uploads);
