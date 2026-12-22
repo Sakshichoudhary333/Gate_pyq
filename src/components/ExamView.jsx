@@ -24,6 +24,7 @@ import {
 import RichContent from './RichContent';
 import CalculatorModal from './CalculatorModal';
 import InstructionsModal from './InstructionsModal';
+import AnswerUpload from './AnswerUpload';
 import { evaluateQuestion, formatAnswerLabel, isResponseAttempted } from '../utils/scoring';
 import { formatTimerHMS } from '../utils/testBuilder';
 
@@ -49,8 +50,10 @@ export default function ExamView({
   onUpdateSession,
   onSubmitExam,
   onExitExam,
+  onSaveAnswerUpload,
+  onDeleteAnswerUpload,
 }) {
-  const { questions, responses, statuses, timeSpentMap, currentIndex, remainingSeconds, untimed } =
+  const { questions, responses, statuses, timeSpentMap, currentIndex, remainingSeconds, untimed, answerUploads: sessionAnswerUploads = {} } =
     session;
 
   const [showCalc, setShowCalc] = useState(false);
@@ -867,6 +870,15 @@ export default function ExamView({
                     )}
                   </div>
                 )}
+
+                {/* ANSWER UPLOAD SECTION */}
+                <AnswerUpload
+                  questionId={currentQuestion.id}
+                  upload={sessionAnswerUploads[currentQuestion.id] || null}
+                  onSave={onSaveAnswerUpload}
+                  onDelete={onDeleteAnswerUpload}
+                  disabled={isChecked}
+                />
               </div>
 
               {/* ── INLINE CHECK RESULT (practice mode only, shown after clicking Check Answer) ── */}

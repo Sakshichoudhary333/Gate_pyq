@@ -27,6 +27,7 @@ import {
   Cell,
 } from 'recharts';
 import RichContent from './RichContent';
+import AnswerUpload from './AnswerUpload';
 import {
   formatAnswerLabel,
   formatMarks,
@@ -45,6 +46,7 @@ export default function ResultView({
   onReattempt,
   onDrillWeakTopics,
 }) {
+  const answerUploads = attempt?.answerUploads || {};
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterSubject, setFilterSubject] = useState('ALL');
   const [filterType, setFilterType] = useState('ALL');
@@ -713,6 +715,17 @@ export default function ResultView({
                       </p>
                     )}
                   </div>
+
+                  {/* Uploaded Answer (read-only) */}
+                  {answerUploads[q.id] && (
+                    <AnswerUpload
+                      questionId={q.id}
+                      upload={answerUploads[q.id]}
+                      onSave={() => {}}
+                      onDelete={() => {}}
+                      disabled={true}
+                    />
+                  )}
                 </div>
               </article>
             );

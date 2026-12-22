@@ -5,6 +5,7 @@ const KEYS = {
   IMPORTANT: 'gate_cse_pyq_important_v1',
   IMPORTANT_NOTES: 'gate_cse_pyq_important_notes_v1',
   REVISED: 'gate_cse_pyq_revised_v1',
+  ANSWER_UPLOADS: 'gate_cse_pyq_answer_uploads_v1',
 };
 
 function safeRead(key, fallback) {
@@ -184,4 +185,52 @@ export function markAllRevised(questionIds) {
   const arr = [...current];
   safeWrite(KEYS.REVISED, arr);
   return arr;
+}
+
+// ─── ANSWER UPLOADS ─────────────────────────────────────────────────────────
+
+/**
+ * Returns map of { questionId: { dataUrl, fileName, fileType, uploadedAt } }
+ * Stores uploaded answer images/PDFs for each question.
+ */
+export function loadAnswerUploads() {
+  const data = safeRead(KEYS.ANSWER_UPLOADS, {});
+  return data && typeof data === 'object' ? data : {};
+}
+
+/**
+ * Save an uploaded answer for a question.
+ * dataUrl: base64 encoded image/PDF data
+ * fileName: original file name
+ * fileType: MIME type (e.g., 'image/jpeg', 'application/pdf')
+ */
+export function saveAnswerUpload(questionId, dataUrl, fileName, fileType) {
+  const uploads = loadAnswerUploads();
+  uploads[questionId] = {
+    dataUrl,
+    fileName,
+    fileType,
+    uploadedAt: new Date().toISOString(),
+  };
+  safeWrite(KEYS.ANSWER_UPLOADS, uploads);
+  return uploads;
+}
+
+/**
+ * Delete an uploaded answer for a question.
+ */
+export function deleteAnswerUpload(questionId) {
+  const uploads = loadAnswerUploads();
+  delete uploads[questionId];
+  safeWrite(KEYS.ANSWER_UPLOADS, uploads);
+  return uploads;
+}
+
+/**
+ * Bulk save answer uploads (e.g., when submitting a test).
+ * uploads: { questionId: { dataUrl, fileName, fileType, uploadedAt } }
+ */
+export function saveBulkAnswerUploads(uploads) {
+  safeWrite(KEYS.ANSWER_UPLOADS, uploads);
+  return uploads;
 }

@@ -14,7 +14,9 @@ import { aggregateHistoryAnalytics, evaluateTest } from './utils/scoring';
 import {
   clearAllHistory,
   clearInProgress,
+  deleteAnswerUpload,
   deleteHistoryAttempt,
+  loadAnswerUploads,
   loadBookmarks,
   loadHistory,
   loadImportant,
@@ -24,6 +26,8 @@ import {
   markAllRevised,
   markRevised,
   removeImportant,
+  saveAnswerUpload,
+  saveBulkAnswerUploads,
   saveHistoryAttempt,
   saveInProgress,
   toggleBookmark as toggleBookmarkStorage,
@@ -55,6 +59,7 @@ export default function App() {
   const [importantNotes, setImportantNotes] = useState(() => loadImportantNotes());
   const [revised, setRevised] = useState(() => loadRevised());
   const [savedSession, setSavedSession] = useState(() => loadInProgress());
+  const [answerUploads, setAnswerUploads] = useState(() => loadAnswerUploads());
   const [pendingTest, setPendingTest] = useState(null); // shown in InstructionsModal
   const [activeSession, setActiveSession] = useState(null);
   const [activeAttempt, setActiveAttempt] = useState(null);
@@ -125,6 +130,16 @@ export default function App() {
     setRevised(unmarkRevised(qid));
   }, []);
 
+  const handleSaveAnswerUpload = useCallback((questionId, dataUrl, fileName, fileType) => {
+    const updated = saveAnswerUpload(questionId, dataUrl, fileName, fileType);
+    setAnswerUploads(updated);
+  }, []);
+
+  const handleDeleteAnswerUpload = useCallback((questionId) => {
+    const updated = deleteAnswerUpload(questionId);
+    setAnswerUploads(updated);
+  }, []);
+
   const openInstructions = useCallback((testObj) => {
     if (!testObj || !testObj.questions || testObj.questions.length === 0) return;
     setPendingTest(testObj);
@@ -150,6 +165,7 @@ export default function App() {
       responses: {},
       statuses: firstQ ? { [firstQ.id]: 'not-answered' } : {},
       timeSpentMap: {},
+      answerUploads: {},
     };
     setPendingTest(null);
     setActiveSession(initialSession);
@@ -170,6 +186,32 @@ export default function App() {
     setSavedSession(slim);
     saveInProgress(slim);
   }, []);
+
+  const handleSaveAnswerUploadInSession = useCallback((questionId, dataUrl, fileName, fileType) => {
+    handleSaveAnswerUpload(questionId, dataUrl, fileName, fileType);
+    if (activeSession) {
+      const updated = {
+        ...activeSession,
+        answerUploads: {
+          ...(activeSession.answerUploads || {}),
+          [questionId]: { dataUrl, fileName, fileType, uploadedAt: new Date().toISOString() },
+        },
+      };
+      handleUpdateSession(updated);
+    }
+  }, [activeSession, handleUpdateSession, handleSaveAnswerUpload]);
+
+  const handleDeleteAnswerUploadInSession = useCallback((questionId) => {
+    handleDeleteAnswerUpload(questionId);
+    if (activeSession) {
+      const updated = {
+        ...activeSession,
+        answerUploads: { ...(activeSession.answerUploads || {}) },
+      };
+      delete updated.answerUploads[questionId];
+      handleUpdateSession(updated);
+    }
+  }, [activeSession, handleUpdateSession, handleDeleteAnswerUpload]);
 
   const handleResumeSavedSession = useCallback(() => {
     if (!savedSession || questions.length === 0) return;
@@ -224,6 +266,7 @@ export default function App() {
         questionIds: finalSession.questions.map((q) => q.id),
       },
       summary,
+      answerUploads: finalSession.answerUploads || {},
     };
 
     const updatedHistory = saveHistoryAttempt(attempt);
@@ -319,6 +362,8 @@ export default function App() {
         onUpdateSession={handleUpdateSession}
         onSubmitExam={handleSubmitExam}
         onExitExam={handleExitExam}
+        onSaveAnswerUpload={handleSaveAnswerUploadInSession}
+        onDeleteAnswerUpload={handleDeleteAnswerUploadInSession}
       />
     );
   }
