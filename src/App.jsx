@@ -10,19 +10,20 @@ import ResultView from './components/ResultView';
 import AnalyticsView from './components/AnalyticsView';
 import HistoryView from './components/HistoryView';
 import ImportantView from './components/ImportantView';
+import SavedTestsView from './components/SavedTestsView';
 import { aggregateHistoryAnalytics, evaluateTest } from './utils/scoring';
 import {
   clearAllHistory,
-  clearInProgress,
   deleteAnswerUpload,
   deleteHistoryAttempt,
+  deleteSavedTest,
   loadAnswerUploads,
   loadBookmarks,
   loadHistory,
   loadImportant,
   loadImportantNotes,
-  loadInProgress,
   loadRevised,
+  loadSavedTests,
   markAllRevised,
   markRevised,
   removeImportant,
@@ -30,7 +31,7 @@ import {
   saveAnswerUpload,
   saveBulkAnswerUploads,
   saveHistoryAttempt,
-  saveInProgress,
+  saveTestSession,
   toggleBookmark as toggleBookmarkStorage,
   toggleImportant as toggleImportantStorage,
   unmarkRevised,
@@ -72,11 +73,13 @@ export default function App() {
   const [important, setImportant] = useState(() => loadImportant());
   const [importantNotes, setImportantNotes] = useState(() => loadImportantNotes());
   const [revised, setRevised] = useState(() => loadRevised());
-  const [savedSession, setSavedSession] = useState(() => loadInProgress());
+  const [savedTests, setSavedTests] = useState(() => loadSavedTests());
   const [answerUploads, setAnswerUploads] = useState(() => loadAnswerUploads());
   const [pendingTest, setPendingTest] = useState(null); // shown in InstructionsModal
   const [activeSession, setActiveSession] = useState(null);
   const [activeAttempt, setActiveAttempt] = useState(null);
+  const [showNewTestWarning, setShowNewTestWarning] = useState(false);
+  const [pendingNewTest, setPendingNewTest] = useState(null);
 
   // Load verified dataset
   useEffect(() => {
@@ -226,8 +229,14 @@ export default function App() {
 
   const openInstructions = useCallback((testObj) => {
     if (!testObj || !testObj.questions || testObj.questions.length === 0) return;
-    setPendingTest(testObj);
-  }, []);
+    // If there's an active session, show warning instead of instructions
+    if (activeSession) {
+      setPendingNewTest(testObj);
+      setShowNewTestWarning(true);
+    } else {
+      setPendingTest(testObj);
+    }
+  }, [activeSession]);
 
   const handleStartRevisionTest = useCallback(
     (importantIds) => {
@@ -239,9 +248,17 @@ export default function App() {
   );
 
   const startSessionFromTest = useCallback((testObj) => {
+    // Check if there's an active session in progress
+    if (activeSession) {
+      setPendingNewTest(testObj);
+      setShowNewTestWarning(true);
+      return;
+    }
+
     const firstQ = testObj.questions[0];
     const initialSession = {
       ...testObj,
+      sessionId: `session-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       startedAt: new Date().toISOString(),
       currentIndex: 0,
       remainingSeconds: testObj.untimed ? 0 : testObj.durationSeconds,
@@ -253,22 +270,17 @@ export default function App() {
     };
     setPendingTest(null);
     setActiveSession(initialSession);
-    setSavedSession({
+    setSavedTests(saveTestSession({
       ...initialSession,
       questions: undefined, // persist only IDs to keep localStorage lightweight
-    });
-    saveInProgress({
-      ...initialSession,
-      questions: undefined,
-    });
+    }));
     setView('exam');
-  }, []);
+  }, [activeSession]);
 
   const handleUpdateSession = useCallback((updated) => {
     setActiveSession(updated);
     const slim = { ...updated, questions: undefined };
-    setSavedSession(slim);
-    saveInProgress(slim);
+    setSavedTests(saveTestSession(slim));
   }, []);
 
   const handleSaveAnswerUploadInSession = useCallback((questionId, dataUrl, fileName, fileType) => {
@@ -325,37 +337,75 @@ export default function App() {
     }
   }, [activeSession, handleUpdateSession, handleDeleteAnswerUpload]);
 
-  const handleResumeSavedSession = useCallback(() => {
-    if (!savedSession || questions.length === 0) return;
-    const restoredQs = (savedSession.questionIds || [])
+  const handleResumeSavedSession = useCallback((session) => {
+    const selected = typeof session === 'string' ? savedTests.find((s) => s.sessionId === session) : session;
+    if (!selected || questions.length === 0) return;
+    const restoredQs = (selected.questionIds || [])
       .map((id) => questionsById[id])
       .filter(Boolean);
     if (restoredQs.length === 0) {
-      clearInProgress();
-      setSavedSession(null);
+      setSavedTests(deleteSavedTest(selected.sessionId));
       return;
     }
     // Normalize answerUploads to ensure arrays
     const normalizedUploads = {};
-    for (const [qid, value] of Object.entries(savedSession.answerUploads || {})) {
+    for (const [qid, value] of Object.entries(selected.answerUploads || {})) {
       normalizedUploads[qid] = Array.isArray(value) ? value : value ? [value] : [];
     }
     setActiveSession({
-      ...savedSession,
+      ...selected,
       questions: restoredQs,
       answerUploads: normalizedUploads,
     });
+    setSavedTests(loadSavedTests());
     setView('exam');
-  }, [savedSession, questions.length, questionsById]);
+  }, [savedTests, questions.length, questionsById]);
 
-  const handleDiscardSavedSession = useCallback(() => {
-    clearInProgress();
-    setSavedSession(null);
-  }, []);
+  const handleDiscardSavedSession = useCallback((sessionId) => {
+    if (activeSession?.sessionId === sessionId) {
+      setSavedTests(deleteSavedTest(sessionId));
+      setActiveSession(null);
+    } else if (sessionId) setSavedTests(deleteSavedTest(sessionId));
+  }, [activeSession]);
 
   const handleExitExam = useCallback(() => {
     setActiveSession(null);
     setView('home');
+  }, []);
+
+  const handleConfirmNewTest = useCallback(() => {
+    // Keep the previous attempt independently resumable.
+    setActiveSession(null);
+    setShowNewTestWarning(false);
+
+    // Start the new test using the same logic as startSessionFromTest
+    if (pendingNewTest) {
+      const firstQ = pendingNewTest.questions[0];
+      const initialSession = {
+        ...pendingNewTest,
+        sessionId: `session-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        startedAt: new Date().toISOString(),
+        currentIndex: 0,
+        remainingSeconds: pendingNewTest.untimed ? 0 : pendingNewTest.durationSeconds,
+        elapsedSeconds: 0,
+        responses: {},
+        statuses: firstQ ? { [firstQ.id]: 'not-answered' } : {},
+        timeSpentMap: {},
+        answerUploads: {},
+      };
+      setActiveSession(initialSession);
+      setSavedTests(saveTestSession({
+        ...initialSession,
+        questions: undefined,
+      }));
+      setPendingNewTest(null);
+      setView('exam');
+    }
+  }, [pendingNewTest]);
+
+  const handleCancelNewTest = useCallback(() => {
+    setShowNewTestWarning(false);
+    setPendingNewTest(null);
   }, []);
 
   const handleSubmitExam = useCallback((finalSession, autoSubmitted = false) => {
@@ -369,7 +419,7 @@ export default function App() {
     });
 
     const attempt = {
-      id: `attempt-${Date.now()}`,
+      id: finalSession.sessionId || `attempt-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       title: finalSession.title,
       subtitle: finalSession.subtitle,
       completedAt: new Date().toISOString(),
@@ -389,8 +439,7 @@ export default function App() {
 
     const updatedHistory = saveHistoryAttempt(attempt);
     setHistory(updatedHistory);
-    clearInProgress();
-    setSavedSession(null);
+    setSavedTests(deleteSavedTest(finalSession.sessionId));
     setActiveSession(null);
     setActiveAttempt(attempt);
 
@@ -494,11 +543,11 @@ export default function App() {
         onNavigate={handleNavigate}
         historyCount={history.length}
         importantCount={important.length}
-        hasInProgress={Boolean(savedSession)}
-        onResume={handleResumeSavedSession}
+        savedTestsCount={savedTests.length}
       />
 
       <div className="flex-1">
+        {view === 'saved-tests' && <SavedTestsView tests={savedTests} onResume={handleResumeSavedSession} onDiscard={(id) => setSavedTests(deleteSavedTest(id))} />}
         {view === 'home' && (
           <HomeView
             metadata={metadata}
@@ -506,9 +555,9 @@ export default function App() {
             aggregates={aggregates}
             bookmarksCount={bookmarks.length}
             importantCount={important.length}
-            inProgress={savedSession}
-            onResume={handleResumeSavedSession}
-            onDiscardInProgress={handleDiscardSavedSession}
+            inProgress={savedTests[0]}
+            onResume={() => handleResumeSavedSession(savedTests[0])}
+            onDiscardInProgress={() => handleDiscardSavedSession(savedTests[0]?.sessionId)}
             onNavigate={handleNavigate}
             onQuickStartPaper={(p) => openInstructions(buildYearPaperTest(questions, p))}
             onStartWeakDrill={() => handleStartWeakDrill()}
@@ -618,6 +667,78 @@ export default function App() {
           onStart={() => startSessionFromTest(pendingTest)}
           onClose={() => setPendingTest(null)}
         />
+      )}
+
+      {/* New Test Warning Modal */}
+      {showNewTestWarning && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center gap-2.5 bg-[#0B2D5C] px-6 py-4 text-white">
+              <AlertCircle className="h-5 w-5 text-amber-300" />
+              <h2 className="text-base font-bold">Active Test in Progress</h2>
+            </div>
+            <div className="space-y-4 p-6">
+              <p className="text-sm text-slate-600">
+                You have an active test in progress. Choose an option:
+              </p>
+              <div className="rounded-lg bg-slate-50 p-3 text-xs">
+                <div className="font-semibold text-slate-900">{activeSession?.title}</div>
+                <div className="mt-1 text-slate-600">
+                  {activeSession?.questions?.length || 0} questions · {activeSession?.subtitle}
+                </div>
+              </div>
+              <div className="flex flex-col gap-2 pt-2">
+                <button
+                  onClick={handleConfirmNewTest}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"
+                >
+                  Save & Start New Test
+                </button>
+                <button
+                  onClick={() => {
+                    // Discard current session without saving
+                    setSavedTests(deleteSavedTest(activeSession.sessionId));
+                    setActiveSession(null);
+                    setShowNewTestWarning(false);
+
+                    // Start the new test
+                    if (pendingNewTest) {
+                      const firstQ = pendingNewTest.questions[0];
+                      const initialSession = {
+                        ...pendingNewTest,
+                        sessionId: `session-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+                        startedAt: new Date().toISOString(),
+                        currentIndex: 0,
+                        remainingSeconds: pendingNewTest.untimed ? 0 : pendingNewTest.durationSeconds,
+                        elapsedSeconds: 0,
+                        responses: {},
+                        statuses: firstQ ? { [firstQ.id]: 'not-answered' } : {},
+                        timeSpentMap: {},
+                        answerUploads: {},
+                      };
+                      setActiveSession(initialSession);
+                      setSavedTests(saveTestSession({
+                        ...initialSession,
+                        questions: undefined,
+                      }));
+                      setPendingNewTest(null);
+                      setView('exam');
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-5 py-2.5 text-sm font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  Discard & Start New Test
+                </button>
+                <button
+                  onClick={handleCancelNewTest}
+                  className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 const KEYS = {
   HISTORY: 'gate_cse_pyq_history_v1',
   IN_PROGRESS: 'gate_cse_pyq_in_progress_v1',
+  SAVED_TESTS: 'gate_cse_pyq_saved_tests_v1',
   BOOKMARKS: 'gate_cse_pyq_bookmarks_v1',
   IMPORTANT: 'gate_cse_pyq_important_v1',
   IMPORTANT_NOTES: 'gate_cse_pyq_important_notes_v1',
@@ -50,23 +51,68 @@ export function clearAllHistory() {
 }
 
 export function loadInProgress() {
-  return safeRead(KEYS.IN_PROGRESS, null);
+  const legacy = safeRead(KEYS.IN_PROGRESS, null);
+  const all = loadSavedTests();
+  if (legacy && !all.some((s) => s.sessionId === legacy.sessionId)) {
+    saveTestSession({ ...legacy, sessionId: legacy.sessionId || `legacy-${Date.now()}` });
+    try { localStorage.removeItem(KEYS.IN_PROGRESS); } catch { /* ignore */ }
+  }
+  return loadSavedTests()[0] || null;
 }
 
 export function saveInProgress(session) {
-  if (!session) {
-    try {
-      localStorage.removeItem(KEYS.IN_PROGRESS);
-    } catch {
-      // ignore
-    }
-    return;
-  }
-  safeWrite(KEYS.IN_PROGRESS, session);
+  if (session) saveTestSession(session);
 }
 
 export function clearInProgress() {
   saveInProgress(null);
+}
+
+// ─── SAVED TESTS (Multiple in-progress tests) ───────────────────────────────
+
+/**
+ * Returns array of saved test sessions (multiple in-progress tests)
+ */
+export function loadSavedTests() {
+  const data = safeRead(KEYS.SAVED_TESTS, []);
+  return Array.isArray(data) ? data : [];
+}
+
+/**
+ * Save a test session to the saved tests list
+ */
+export function saveTestSession(session) {
+  if (!session) return [];
+  const identified = { ...session, sessionId: session.sessionId || `session-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+  const savedTests = loadSavedTests();
+  const filtered = savedTests.filter((s) => s.sessionId !== identified.sessionId);
+  // Add/update the session
+  const updated = [
+    {
+      ...identified,
+      savedAt: new Date().toISOString(),
+    },
+    ...filtered,
+  ];
+  safeWrite(KEYS.SAVED_TESTS, updated);
+  return updated;
+}
+
+/**
+ * Delete a saved test session by testId
+ */
+export function deleteSavedTest(testId) {
+  const updated = loadSavedTests().filter((s) => s.sessionId !== testId);
+  safeWrite(KEYS.SAVED_TESTS, updated);
+  return updated;
+}
+
+/**
+ * Clear all saved tests
+ */
+export function clearAllSavedTests() {
+  safeWrite(KEYS.SAVED_TESTS, []);
+  return [];
 }
 
 export function loadBookmarks() {
