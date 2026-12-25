@@ -74,17 +74,29 @@ export function buildSubjectTest(allQuestions, subjectName, options = {}) {
 }
 
 export function buildTopicTest(allQuestions, subjectName, topicName, options = {}) {
-  const { maxQuestions = 0, shuffle = false, untimed = false } = options;
+  const { maxQuestions = 0, shuffle = true, untimed = false, years = [] } = options;
   let qs = allQuestions.filter((q) => q.subject === subjectName && q.topic === topicName);
+  
+  // Filter by years if specified
+  if (years && years.length > 0) {
+    qs = qs.filter((q) => years.includes(q.year));
+  }
+  
   qs = shuffle ? shuffleArray(qs) : [...qs].sort((a, b) => b.year - a.year || a.originalNumber - b.originalNumber);
   if (maxQuestions && maxQuestions > 0) {
     qs = qs.slice(0, maxQuestions);
   }
   const minutes = Math.max(10, Math.round(qs.length * (180 / 65)));
+  
+  // Build year range for subtitle
+  const yearRange = qs.length > 0 
+    ? (years.length > 0 ? `${Math.min(...years)}–${Math.max(...years)}` : `${Math.min(...qs.map(q => q.year))}–${Math.max(...qs.map(q => q.year))}`)
+    : 'No questions';
+  
   return {
     testId: `topic-${subjectName}-${topicName}-${Date.now()}`,
     title: topicName,
-    subtitle: `${subjectName} · Topic-wise PYQs (${qs.length} Qs)`,
+    subtitle: `${subjectName} · ${yearRange} · ${qs.length} Qs`,
     mode: 'topic',
     subject: subjectName,
     topic: topicName,

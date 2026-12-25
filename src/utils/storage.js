@@ -22,21 +22,52 @@ function safeWrite(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
     return true;
-  } catch {
+  } catch (error) {
+    console.error(`Failed to write to localStorage for key ${key}:`, error);
+    // Try to clear old data if storage is full
+    if (error.name === 'QuotaExceededError') {
+      console.warn('LocalStorage quota exceeded, attempting to clear old data');
+      try {
+        // Clear answer uploads as they take most space
+        const answerUploads = JSON.parse(localStorage.getItem(KEYS.ANSWER_UPLOADS) || '{}');
+        if (Object.keys(answerUploads).length > 0) {
+          console.log('Clearing answer uploads to free space');
+          localStorage.setItem(KEYS.ANSWER_UPLOADS, '{}');
+          // Retry the write
+          localStorage.setItem(key, JSON.stringify(value));
+          return true;
+        }
+      } catch (retryError) {
+        console.error('Failed to retry write after clearing uploads:', retryError);
+      }
+    }
     return false;
   }
 }
 
 export function loadHistory() {
-  const data = safeRead(KEYS.HISTORY, []);
-  return Array.isArray(data) ? data : [];
+  try {
+    const data = safeRead(KEYS.HISTORY, []);
+    return Array.isArray(data) ? data : [];
+  } catch (error) {
+    console.error('Error loading history:', error);
+    return [];
+  }
 }
 
 export function saveHistoryAttempt(attempt) {
-  const list = loadHistory();
-  const updated = [attempt, ...list.filter((item) => item.id !== attempt.id)];
-  safeWrite(KEYS.HISTORY, updated);
-  return updated;
+  try {
+    const list = loadHistory();
+    const updated = [attempt, ...list.filter((item) => item.id !== attempt.id)];
+    const success = safeWrite(KEYS.HISTORY, updated);
+    if (!success) {
+      console.error('Failed to save history attempt - localStorage may be full');
+    }
+    return updated;
+  } catch (error) {
+    console.error('Error saving history attempt:', error);
+    return loadHistory();
+  }
 }
 
 export function deleteHistoryAttempt(id) {

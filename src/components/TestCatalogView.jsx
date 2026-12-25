@@ -32,6 +32,10 @@ export default function TestCatalogView({
   const [expandedSubject, setExpandedSubject] = useState(metadata.subjects[0]?.name || '');
   const [subjectSize, setSubjectSize] = useState(30);
   const [subjectUntimed, setSubjectUntimed] = useState(false);
+  const [topicSize, setTopicSize] = useState(0);
+  const [topicUntimed, setTopicUntimed] = useState(false);
+  const [topicShuffle, setTopicShuffle] = useState(true);
+  const [topicYears, setTopicYears] = useState([]);
 
   const paperBestMap = useMemo(() => {
     const map = {};
@@ -342,69 +346,112 @@ export default function TestCatalogView({
 
       {/* TAB 3: TOPIC-WISE */}
       {tab === 'topic' && (
-        <div className="space-y-3">
-          {filteredSubjects.map((s) => {
-            const isOpen = expandedSubject === s.name || search.trim().length > 0;
-            return (
-              <div
-                key={s.name}
-                className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
-              >
+        <div className="space-y-4">
+          {/* Topic-wise configuration */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-semibold text-slate-700">Questions per topic:</span>
+              {[5, 10, 15, 20, 0].map((n) => (
                 <button
-                  onClick={() => setExpandedSubject(isOpen ? '' : s.name)}
-                  className="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-slate-50"
+                  key={n}
+                  onClick={() => setTopicSize(n)}
+                  className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                    topicSize === n
+                      ? 'bg-[#0B2D5C] text-white'
+                      : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                  }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <span className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-800">
-                      {s.code}
-                    </span>
-                    <div>
-                      <div className="font-bold text-slate-900">{s.name}</div>
-                      <div className="text-xs text-slate-500">
-                        {s.topics.length} topics · {s.questionCount} verified PYQs
+                  {n === 0 ? 'All' : n}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={topicUntimed}
+                  onChange={(e) => setTopicUntimed(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
+                />
+                Untimed
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={topicShuffle}
+                  onChange={(e) => setTopicShuffle(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
+                />
+                Shuffle
+              </label>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {filteredSubjects.map((s) => {
+              const isOpen = expandedSubject === s.name || search.trim().length > 0;
+              return (
+                <div
+                  key={s.name}
+                  className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
+                >
+                  <button
+                    onClick={() => setExpandedSubject(isOpen ? '' : s.name)}
+                    className="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-slate-50"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-800">
+                        {s.code}
+                      </span>
+                      <div>
+                        <div className="font-bold text-slate-900">{s.name}</div>
+                        <div className="text-xs text-slate-500">
+                          {s.topics.length} topics · {s.questionCount} verified PYQs
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  {isOpen ? (
-                    <ChevronDown className="h-5 w-5 text-slate-400" />
-                  ) : (
-                    <ChevronRight className="h-5 w-5 text-slate-400" />
-                  )}
-                </button>
-                {isOpen && (
-                  <div className="grid gap-2.5 border-t border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {s.topics.map((tp) => {
-                      const isWeak = weakTopicSet.has(`${s.name}::${tp.name}`);
-                      return (
-                        <button
-                          key={tp.name}
-                          onClick={() => onStartTopic(s.name, tp.name)}
-                          className={`flex items-center justify-between gap-2 rounded-lg border bg-white px-3.5 py-2.5 text-left text-xs transition hover:shadow-xs ${
-                            isWeak
-                              ? 'border-amber-300 hover:border-amber-400'
-                              : 'border-slate-200 hover:border-blue-300'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 font-semibold text-slate-900">
-                              <span className="truncate">{tp.name}</span>
-                              {isWeak && (
-                                <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                                  Weak
-                                </span>
-                              )}
+                    {isOpen ? (
+                      <ChevronDown className="h-5 w-5 text-slate-400" />
+                    ) : (
+                      <ChevronRight className="h-5 w-5 text-slate-400" />
+                    )}
+                  </button>
+                  {isOpen && (
+                    <div className="grid gap-2.5 border-t border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                      {s.topics.map((tp) => {
+                        const isWeak = weakTopicSet.has(`${s.name}::${tp.name}`);
+                        const qCount = topicSize === 0 ? tp.count : Math.min(topicSize, tp.count);
+                        return (
+                          <button
+                            key={tp.name}
+                            onClick={() => onStartTopic(s.name, tp.name, { maxQuestions: topicSize, shuffle: topicShuffle, untimed: topicUntimed })}
+                            className={`flex items-center justify-between gap-2 rounded-lg border bg-white px-3.5 py-2.5 text-left text-xs transition hover:shadow-xs ${
+                              isWeak
+                                ? 'border-amber-300 hover:border-amber-400'
+                                : 'border-slate-200 hover:border-blue-300'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                                <span className="truncate">{tp.name}</span>
+                                {isWeak && (
+                                  <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                    Weak
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500">{tp.count} PYQ{tp.count === 1 ? '' : 's'}</div>
                             </div>
-                            <div className="text-[11px] text-slate-500">{tp.count} PYQ{tp.count === 1 ? '' : 's'}</div>
-                          </div>
-                          <Play className="h-3.5 w-3.5 shrink-0 text-blue-600" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                            <Play className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

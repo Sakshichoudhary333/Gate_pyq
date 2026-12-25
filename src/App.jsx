@@ -14,6 +14,7 @@ import SavedTestsView from './components/SavedTestsView';
 import { aggregateHistoryAnalytics, evaluateTest } from './utils/scoring';
 import {
   clearAllHistory,
+  clearInProgress,
   deleteAnswerUpload,
   deleteHistoryAttempt,
   deleteSavedTest,
@@ -22,6 +23,7 @@ import {
   loadHistory,
   loadImportant,
   loadImportantNotes,
+  loadInProgress,
   loadRevised,
   loadSavedTests,
   markAllRevised,
@@ -31,6 +33,7 @@ import {
   saveAnswerUpload,
   saveBulkAnswerUploads,
   saveHistoryAttempt,
+  saveInProgress,
   saveTestSession,
   toggleBookmark as toggleBookmarkStorage,
   toggleImportant as toggleImportantStorage,
@@ -56,24 +59,36 @@ export default function App() {
   const [catalogTab, setCatalogTab] = useState('year');
 
   const [history, setHistory] = useState(() => {
-    const h = loadHistory();
-    // Normalize answerUploads in history to ensure arrays
-    return h.map(attempt => {
-      const normalizedUploads = {};
-      for (const [qid, value] of Object.entries(attempt.answerUploads || {})) {
-        normalizedUploads[qid] = Array.isArray(value) ? value : value ? [value] : [];
-      }
-      return {
-        ...attempt,
-        answerUploads: normalizedUploads,
-      };
-    });
+    try {
+      const h = loadHistory();
+      // Normalize answerUploads in history to ensure arrays
+      return h.map(attempt => {
+        const normalizedUploads = {};
+        for (const [qid, value] of Object.entries(attempt.answerUploads || {})) {
+          normalizedUploads[qid] = Array.isArray(value) ? value : value ? [value] : [];
+        }
+        return {
+          ...attempt,
+          answerUploads: normalizedUploads,
+        };
+      });
+    } catch (error) {
+      console.error('Error initializing history state:', error);
+      return [];
+    }
   });
   const [bookmarks, setBookmarks] = useState(() => loadBookmarks());
   const [important, setImportant] = useState(() => loadImportant());
   const [importantNotes, setImportantNotes] = useState(() => loadImportantNotes());
   const [revised, setRevised] = useState(() => loadRevised());
-  const [savedTests, setSavedTests] = useState(() => loadSavedTests());
+  const [savedTests, setSavedTests] = useState(() => {
+    try {
+      return loadSavedTests();
+    } catch (error) {
+      console.error('Error initializing saved tests state:', error);
+      return [];
+    }
+  });
   const [answerUploads, setAnswerUploads] = useState(() => loadAnswerUploads());
   const [pendingTest, setPendingTest] = useState(null); // shown in InstructionsModal
   const [activeSession, setActiveSession] = useState(null);
@@ -374,7 +389,49 @@ export default function App() {
   }, []);
 
   const handleConfirmNewTest = useCallback(() => {
-    // Keep the previous attempt independently resumable.
+    // Save current session to history before starting new test
+    if (activeSession) {
+      try {
+        const summary = evaluateTest({
+          questions: activeSession.questions,
+          responses: activeSession.responses,
+          statuses: activeSession.statuses,
+          timeSpentMap: activeSession.timeSpentMap,
+          totalTimeSeconds: activeSession.elapsedSeconds || 0,
+          durationSeconds: activeSession.durationSeconds || 0,
+        });
+
+        const attempt = {
+          id: activeSession.sessionId || `attempt-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          title: activeSession.title,
+          subtitle: activeSession.subtitle,
+          completedAt: new Date().toISOString(),
+          autoSubmitted: true, // Marked as auto-submitted since user is switching
+          meta: {
+            mode: activeSession.mode,
+            paperId: activeSession.paperId || null,
+            subject: activeSession.subject || null,
+            topic: activeSession.topic || null,
+            year: activeSession.year || null,
+            isFullMock: Boolean(activeSession.isFullMock),
+            questionIds: activeSession.questions.map((q) => q.id),
+          },
+          summary,
+          answerUploads: activeSession.answerUploads || {},
+        };
+
+        const updatedHistory = saveHistoryAttempt(attempt);
+        setHistory(updatedHistory);
+      } catch (error) {
+        console.error('Error saving current session to history:', error);
+        alert('Failed to save your current test progress. The new test will start anyway.');
+      }
+    }
+
+    // Clear in-progress and start new test
+    if (activeSession?.sessionId) {
+      setSavedTests(deleteSavedTest(activeSession.sessionId));
+    }
     setActiveSession(null);
     setShowNewTestWarning(false);
 
@@ -401,7 +458,7 @@ export default function App() {
       setPendingNewTest(null);
       setView('exam');
     }
-  }, [pendingNewTest]);
+  }, [activeSession, pendingNewTest]);
 
   const handleCancelNewTest = useCallback(() => {
     setShowNewTestWarning(false);
@@ -437,27 +494,32 @@ export default function App() {
       answerUploads: finalSession.answerUploads || {},
     };
 
-    const updatedHistory = saveHistoryAttempt(attempt);
-    setHistory(updatedHistory);
-    setSavedTests(deleteSavedTest(finalSession.sessionId));
-    setActiveSession(null);
-    setActiveAttempt(attempt);
+    try {
+      const updatedHistory = saveHistoryAttempt(attempt);
+      setHistory(updatedHistory);
+      setSavedTests(deleteSavedTest(finalSession.sessionId));
+      setActiveSession(null);
+      setActiveAttempt(attempt);
 
-    // If this was a revision test (mode='important'), mark all attempted questions as revised
-    if (finalSession.mode === 'important') {
-      const attemptedIds = finalSession.questions
-        .filter((q) => {
-          const r = finalSession.responses[q.id];
-          return r !== undefined && r !== null && String(r).trim() !== '';
-        })
-        .map((q) => q.id);
-      if (attemptedIds.length > 0) {
-        setRevised(markAllRevised(attemptedIds));
+      // If this was a revision test (mode='important'), mark all attempted questions as revised
+      if (finalSession.mode === 'important') {
+        const attemptedIds = finalSession.questions
+          .filter((q) => {
+            const r = finalSession.responses[q.id];
+            return r !== undefined && r !== null && String(r).trim() !== '';
+          })
+          .map((q) => q.id);
+        if (attemptedIds.length > 0) {
+          setRevised(markAllRevised(attemptedIds));
+        }
       }
-    }
 
-    setView('result');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+      setView('result');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (error) {
+      console.error('Error submitting exam:', error);
+      alert('There was an error saving your test results. Please try again.');
+    }
   }, []);
 
   const handleReattempt = useCallback(
